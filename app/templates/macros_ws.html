@@ -1,0 +1,17 @@
+{# Workspace helpers: relation sentences, model links, export slots. #}
+
+{% macro strength(value) -%}{{ t(strength_key(value)) }}{%- endmacro %}
+
+{% macro relation_text(r) -%}
+{% if r.kind == "corr" %}{{ t("rel.corr", strength=strength(r.strength), direction=t("dir.positive" if r.r > 0 else "dir.negative"), a=bdi(r.a), b=bdi(r.b)) }}
+{% elif r.kind == "group" %}{{ t("rel.group", num=bdi(r.num), cat=bdi(r.cat), strength=strength(r.strength)) }}
+{% else %}{{ t("rel.chi", a=bdi(r.a), b=bdi(r.b), strength=strength(r.strength)) }}{% endif %}
+{%- endmacro %}
+
+{% macro model_query(y, xs, method=None) -%}y={{ y|urlencode }}{% for x in xs %}&x={{ x|urlencode }}{% endfor %}{% if method %}&method={{ method }}{% endif %}{%- endmacro %}
+
+{% macro export_button(dataset, kind, query="", label=None) -%}
+<button class="btn btn-outline btn-sm" type="button" hx-get="/d/{{ dataset.id }}/export/{{ kind }}?{{ query }}" hx-target="#export-{{ kind }}" hx-swap="innerHTML">⇩ {{ label or t("exp.tableButton") }}</button>
+{%- endmacro %}
+
+{% macro export_slot(kind) -%}<div id="export-{{ kind }}" data-export-slot></div>{%- endmacro %}

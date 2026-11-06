@@ -1,0 +1,53 @@
+/* Reset, typography and small utilities. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;                       /* panels scroll, not the page */
+}
+/* Persian UI uses Vazirmatn everywhere (also for Latin text and form controls) */
+:root:lang(fa) body, :root:lang(fa) button, :root:lang(fa) select, :root:lang(fa) input, [lang="fa"] { font-family: var(--font-fa); letter-spacing: 0; }
+button, select, input { font: inherit; color: inherit; }
+h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+bdi { unicode-bidi: isolate; }
+:focus-visible { outline: 3px solid hsl(var(--ring) / .45); outline-offset: 1px; }
+
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; display: inline-block; letter-spacing: 0; }
+.muted { color: hsl(var(--muted-foreground)); }
+.small { font-size: 12.5px; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.stack.tight { gap: 6px; }
+.row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.toolbar > .field { flex: 1; min-width: 160px; }
+.empty { padding: 40px 16px; text-align: center; color: hsl(var(--muted-foreground)); }
+.bullets { display: flex; flex-direction: column; gap: 8px; padding-inline-start: 18px; list-style: disc; }
+.ondemand { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+
+.toast {
+  position: fixed; inset-inline: 16px; bottom: calc(40px + env(safe-area-inset-bottom, 0px)); margin-inline: auto;
+  max-width: 460px; z-index: 80; padding: 11px 18px; border-radius: 14px; font-size: 13px; text-align: center;
+  background: hsl(var(--foreground) / .88); color: hsl(var(--background)); backdrop-filter: blur(16px); box-shadow: 0 8px 30px hsl(0 0% 0% / .25);
+}
+.drop-zone {
+  display: none; position: fixed; inset: 12px; z-index: 90; align-items: center; justify-content: center;
+  border: 2px dashed hsl(var(--primary)); border-radius: 22px;
+  background: hsl(var(--primary) / .1); font-size: 22px; font-weight: 600; color: hsl(var(--primary));
+}
+.drop-zone.is-active { display: flex; }
+
+/* "Computing" states */
+.spinner { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid hsl(var(--primary) / .2); border-top-color: hsl(var(--primary)); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.busy { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: hsl(var(--background) / .6); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
+.busy[hidden] { display: none; }
+.busy-card { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 40px; border-radius: 20px; background: hsl(var(--card)); box-shadow: 0 20px 60px hsl(0 0% 0% / .2), 0 0 0 0.5px hsl(0 0% 0% / .06); font-weight: 500; }
+.computing { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 36px 16px; color: hsl(var(--muted-foreground)); }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }

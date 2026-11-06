@@ -1,0 +1,48 @@
+<!doctype html>
+{# Standalone report: opens in any browser and in Word. Self-contained (inline CSS, no scripts). #}
+<html dir="{{ dir }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ t("report.title") }} — {{ model.y.name }}</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 40px max(16px, 5vw); background: #fff; color: #141414; font: 15px/1.75 Vazirmatn, Inter, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 2px solid #87FCC4; }
+  .meta { color: #555; font-size: 13px; }
+  .summary { padding: 14px 18px; border-radius: 12px; background: #f1fbf6; border: 1px solid #c7efdc; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; direction: ltr; margin-top: 8px; }
+  caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid #e5e5e5; text-align: right; font-variant-numeric: tabular-nums; }
+  th { border-top: 2px solid #141414; border-bottom: 1px solid #141414; }
+  .left { text-align: left; }
+  .notes { direction: ltr; text-align: left; color: #555; font-size: 12px; }
+  ul { padding-inline-start: 20px; }
+  footer { margin-top: 40px; color: #888; font-size: 12px; }
+</style>
+</head>
+<body><main>
+  <h1>{{ t("report.title") }}</h1>
+  <p class="meta">{{ t("report.meta", dataset=bdi(dataset.name), method=method_label, y=bdi(model.y.name), n=model.n|count, se=se_description) }}</p>
+
+  <h2>{{ t("sec.summary") }}</h2>
+  <p class="summary">{{ summary }}</p>
+
+  <h2>{{ t("coef.title") }}</h2>
+  {{ coefficients|safe }}
+
+  {% if joint %}<h2>{{ t("joint.title") }}</h2>{{ joint|safe }}{% endif %}
+
+  <h2>{{ t("reg.interpretation") }}</h2>
+  {% if interpretation["items"] %}<ul>{% for item in interpretation["items"] %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{{ interpretation.empty }}</p>{% endif %}
+  {% if interpretation.rest %}<p class="meta">{{ interpretation.rest }}</p>{% endif %}
+
+  {% if checks %}<h2>{{ t("reg.assumptions") }}</h2><ul>{% for c in checks %}<li>{{ "✓" if c.status == "pass" else "⚠" }} {{ c.text }}</li>{% endfor %}</ul>{% endif %}
+  {% if watch %}<h2>{{ t("take.watch") }}</h2><ul>{% for w in watch %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+  {% if comparison %}<h2>{{ t("cmp.title") }}</h2>{{ comparison|safe }}{% endif %}
+
+  <footer>{{ t("report.generated", date=generated) }}</footer>
+</main></body>
+</html>

@@ -1,0 +1,18 @@
+{# Export preview: choose a format, download the file or copy the text. #}
+<div class="export-panel">
+  <div class="export-head">
+    <div class="segmented" role="group" aria-label="{{ t('exp.title') }}">
+      {% for f in formats %}
+      <button class="segment" type="button" aria-pressed="{{ 'true' if f == fmt else 'false' }}"
+              hx-get="/d/{{ dataset.id }}/export/{{ kind }}?{{ query }}{{ '&' if query }}fmt={{ f }}" hx-target="closest [data-export-slot]" hx-swap="innerHTML">{{ t("exp.fmt." ~ f) }}</button>
+      {% endfor %}
+    </div>
+    <div class="row">
+      <a class="btn btn-primary btn-sm" href="/d/{{ dataset.id }}/export/{{ kind }}?{{ query }}{{ '&' if query }}fmt={{ fmt }}&download=1">{{ t("exp.download", ext=fmt) }}</a>
+      <button class="btn btn-outline btn-sm" type="button" data-action="copy" data-target="export-text-{{ kind }}" data-done="{{ t('exp.copied') }}" data-failed="{{ t('app.copyFailed') }}">{{ t("exp.copy") }}</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-action="close-export">{{ t("exp.close") }}</button>
+    </div>
+  </div>
+  <p class="muted small">{{ t("exp.help") }}{% if fmt == "xlsx" %} {{ t("exp.xlsxCopyNote") }}{% endif %}</p>
+  <textarea class="export-box" id="export-text-{{ kind }}" rows="10" readonly spellcheck="false" dir="ltr">{{ text }}</textarea>
+</div>

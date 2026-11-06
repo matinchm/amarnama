@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, csrf with context %}
+{% block styles %}<link rel="stylesheet" href="{{ url_for('static', path='css/landing.css') }}?v={{ asset_version }}">{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="container">
+    <div class="hero-copy page-enter">
+      <span class="hero-badge"><i></i>{{ t("landing.badge") }}</span>
+      <h1>{{ t("landing.title") }} <span class="gradient-text">{{ t("landing.titleAccent") }}</span></h1>
+      <p>{{ t("landing.subtitle") }}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="/projects">{{ t("landing.start") }} {{ icon("arrow", "flip") }}</a>
+        <form method="post" action="/projects/sample" data-busy>{{ csrf() }}<button class="btn btn-outline btn-lg" type="submit">{{ t("landing.trySample") }}</button></form>
+      </div>
+      <div class="hero-trust">
+        <span>{{ icon("check") }}{{ t("landing.trust1") }}</span>
+        <span>{{ icon("shield") }}{{ t("landing.trust2") }}</span>
+        <span>{{ icon("check") }}{{ t("landing.trust3") }}</span>
+      </div>
+    </div>
+
+    <div class="preview" aria-hidden="true">
+      <div class="preview-window">
+        <div class="preview-bar"><i></i><i></i><i></i><span>salary.xlsx · OLS</span></div>
+        <div class="preview-body">
+          <div class="preview-stats">
+            <div class="preview-stat"><small>N</small><b>480</b></div>
+            <div class="preview-stat"><small>R²</small><b>0.612</b></div>
+            <div class="preview-stat"><small>F</small><b>187.4</b></div>
+          </div>
+          <div class="preview-rows">
+            <div class="preview-row" style="--i:0"><span>experience</span><div class="bar"><i style="--w:72%"></i></div><b>1.84</b></div>
+            <div class="preview-row" style="--i:1"><span>education</span><div class="bar"><i style="--w:92%"></i></div><b>3.10</b></div>
+            <div class="preview-row" style="--i:2"><span>city: Tabriz</span><div class="bar"><i class="neg" style="--w:38%"></i></div><b>−2.21</b></div>
+            <div class="preview-row" style="--i:3"><span>age</span><div class="bar"><i style="--w:24%"></i></div><b>0.42</b></div>
+          </div>
+          <div class="preview-note">{{ icon("sparkles") }}<span><b>{{ t("landing.previewTitle") }}</b><br>{{ t("landing.previewText") }}</span></div>
+        </div>
+      </div>
+      <span class="preview-chip a">p &lt; 0.001</span>
+      <span class="preview-chip b">{{ icon("check") }} VIF · BP · JB</span>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="how">
+  <div class="container">
+    <div class="section-head" data-reveal><h2>{{ t("landing.howTitle") }}</h2></div>
+    <div class="grid grid-steps how">
+      {% for i in (1, 2, 3, 4) %}
+      <div class="step" data-reveal style="--i:{{ loop.index0 }}"><span class="step-number">{{ i }}</span><div><b>{{ t("landing.step" ~ i ~ ".title") }}</b><p class="muted small">{{ t("landing.step" ~ i ~ ".text") }}</p></div></div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="features">
+  <div class="container">
+    <div class="section-head" data-reveal><h2>{{ t("landing.featuresTitle") }}</h2><p>{{ t("landing.featuresText") }}</p></div>
+    <div class="grid grid-cards">
+      {% for key, glyph, tone in [("upload", "upload", ""), ("types", "layers", "sky"), ("suggest", "sparkles", "amber"), ("explain", "message", "violet"), ("diagnose", "check-circle", ""), ("export", "download", "coral")] %}
+      <article class="feature" data-reveal style="--i:{{ loop.index0 }}"><span class="tile {{ tone }}">{{ icon(glyph) }}</span><h3>{{ t("landing.f." ~ key ~ ".title") }}</h3><p>{{ t("landing.f." ~ key ~ ".text") }}</p></article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section" id="methods">
+  <div class="container">
+    <div class="section-head" data-reveal><h2>{{ t("landing.methodsTitle") }}</h2><p>{{ t("landing.methodsText") }}</p></div>
+    <div class="method-chips" data-reveal>
+      {% for m in ("ols", "logit", "probit", "poisson", "negbin", "ologit", "mlogit", "quantile", "fe", "iv", "lasso", "ridge") %}<span>{{ t("method." ~ m) }}</span>{% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="privacy">
+  <div class="container privacy">
+    <div data-reveal><h2>{{ t("landing.privacyTitle") }}</h2><p>{{ t("landing.privacyText") }}</p></div>
+    <ul class="privacy-list">
+      {% for glyph, tone, key in [("user", "", "privacy1"), ("trash", "amber", "privacy2"), ("shield", "violet", "privacy3")] %}
+      <li data-reveal style="--i:{{ loop.index0 }}"><span class="tile {{ tone }}">{{ icon(glyph) }}</span>{{ t("landing." ~ key) }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="cta" data-reveal>
+      <h2>{{ t("landing.ctaTitle") }}</h2>
+      <p>{{ t("landing.ctaText") }}</p>
+      <a class="btn btn-primary btn-lg" href="/projects">{{ t("landing.start") }} {{ icon("arrow", "flip") }}</a>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block footer %}<footer class="site-footer"><div class="container row between"><span>© {{ t("app.name") }}</span><span>{{ t("landing.footer") }}</span></div></footer>{% endblock %}

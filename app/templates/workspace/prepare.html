@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% import "skeleton.html" as sk with context %}
+{% set active_nav = "start" %}
+{% block title %}{{ t("app.analyzing") }} · {{ t("app.name") }}{% endblock %}
+{% block content %}
+<div class="container page">
+  <div class="prepare page-enter">
+    <div class="prepare-head card">
+      <div class="stack tight">
+        <b><bdi>{{ dataset.name }}</bdi></b>
+        <span class="muted small">{{ t("status.dataset", rows=dataset.row_count|count, columns=dataset.column_count) }}</span>
+      </div>
+      {% include "partials/prepare_status.html" %}
+    </div>
+    {{ sk.workspace() }}
+    <p class="muted small row center">{{ t("prepare.help") }}</p>
+  </div>
+</div>
+{% endblock %}

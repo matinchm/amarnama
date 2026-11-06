@@ -1,0 +1,11 @@
+<p class="muted small">{{ t("data.showing", shown=shown|count, total=total|count) }}</p>
+<div class="table-wrap tall">
+  <table class="table">
+    <thead><tr><th class="num-col">#</th>{% for c in columns %}<th><bdi>{{ c }}</bdi></th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr><td class="num-col muted">{{ loop.index }}</td>{% for v in row %}<td>{% if v is none %}<span class="muted">—</span>{% else %}<bdi>{{ v }}</bdi>{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

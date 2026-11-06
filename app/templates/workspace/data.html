@@ -1,0 +1,12 @@
+{% extends "workspace/layout.html" %}
+{% block workspace %}
+<section class="card stack">
+  <div class="card-header flush">
+    <h2 class="card-title">{{ t("data.title") }}</h2>
+    <a class="btn btn-outline btn-sm" href="/d/{{ dataset.id }}/download">⇩ {{ t("data.download") }}</a>
+  </div>
+  <input class="input" type="search" name="q" value="{{ query }}" placeholder="{{ t('data.search') }}" aria-label="{{ t('data.search') }}"
+         hx-get="/d/{{ dataset.id }}/data" hx-trigger="input changed delay:300ms, search" hx-target="#data-table" hx-swap="innerHTML" hx-push-url="true">
+  <div id="data-table" data-skeleton="table">{% include "partials/data_table.html" %}</div>
+</section>
+{% endblock %}

@@ -1,0 +1,54 @@
+{# Inner content of #sidebar: the selected variable's profile and the list of variables. #}
+{% from "macros.html" import csrf, type_badge with context %}
+{% set sel = sidebar.selected %}
+{% set prof = sidebar.profile %}
+<div class="sidebar-head">
+  <span class="sidebar-title">{{ t("tw.title") }} <span class="num">{{ sidebar.columns|length }}</span></span>
+  <div class="row tight">
+    <button class="icon-btn" type="button" data-action="sidebar-float" aria-pressed="false" title="{{ t('tw.float') }} / {{ t('tw.dock') }}">⧉</button>
+    <button class="icon-btn" type="button" data-action="sidebar-toggle" title="{{ t('tw.close') }}">✕</button>
+  </div>
+</div>
+<div class="sidebar-body">
+  <section class="profile">
+    <div class="profile-head"><b class="variable-name"><bdi>{{ sel.name }}</bdi></b>{{ type_badge(sel) }}</div>
+    <form hx-post="/d/{{ dataset.id }}/columns/type" hx-trigger="change">
+      {{ csrf() }}
+      <input type="hidden" name="column" value="{{ sel.name }}">
+      <input type="hidden" name="back" value="{{ tab }}">
+      <label class="label" for="type-override">{{ t("tw.typeLabel") }}</label>
+      <select class="select select-sm" id="type-override" name="forced">
+        {% for option in sidebar.type_overrides %}<option value="{{ option }}" {% if sel.forced == option %}selected{% endif %}>{{ t("override." ~ option) }}</option>{% endfor %}
+      </select>
+    </form>
+    <div class="kv-grid">
+      <div class="kv"><span class="muted">n</span><span class="num">{{ (sel.n - sel.n_missing)|count }}</span></div>
+      <div class="kv"><span class="muted">{{ t("tw.missing") }}</span><span class="num">{{ ((100 * sel.n_missing / sel.n) if sel.n else 0)|round|int|pct }}</span></div>
+      {% if prof.kind == "numeric" and prof.summary %}
+        {% for key, label in [("mean", t("col.mean")), ("sd", t("col.sd")), ("min", "min"), ("median", t("stat.median")), ("max", "max"), ("skew", "skew")] %}
+        <div class="kv"><span class="muted">{{ label }}</span><span class="num">{{ prof.summary[key]|fmt(4) }}</span></div>
+        {% endfor %}
+      {% endif %}
+    </div>
+    {% if sel.type == "binary" and sel.levels|length == 2 %}
+    <form class="alert alert-info small" method="post" action="/d/{{ dataset.id }}/columns/positive">
+      {{ csrf() }}
+      <input type="hidden" name="column" value="{{ sel.name }}">
+      <input type="hidden" name="level" value="{{ sel.levels[0] }}">
+      <input type="hidden" name="back" value="/d/{{ dataset.id }}/{{ tab }}">
+      <span class="alert-body">{{ t("tw.binaryNote", positive=bdi(sel.levels[1]), reference=bdi(sel.levels[0])) }}</span>
+      <button class="btn btn-outline btn-sm" type="submit">{{ t("reg.flip") }}</button>
+    </form>
+    {% endif %}
+    {% if sidebar.profile_chart %}{{ sidebar.profile_chart }}{% elif prof.kind == "none" %}<p class="muted small">{{ t("tw.noProfile") }}</p>{% endif %}
+  </section>
+  <div class="variable-list" role="list">
+    {% for column in sidebar.columns %}
+    <button class="variable-row" type="button" role="listitem" {% if column.name == sel.name %}aria-current="true"{% endif %}
+            hx-get="/d/{{ dataset.id }}/variables?{{ {'var': column.name, 'tab': tab}|urlencode }}" hx-target="#sidebar" hx-swap="innerHTML">
+      <span class="variable-name"><bdi>{{ column.name }}</bdi></span>
+      <span class="variable-meta">{% if column.n_missing %}<span class="muted small num">{{ ((100 * column.n_missing / column.n) if column.n else 0)|round|int|pct }}</span>{% endif %}{{ type_badge(column) }}</span>
+    </button>
+    {% endfor %}
+  </div>
+</div>

@@ -1,0 +1,79 @@
+# docker compose up --build   →  http://localhost:8000
+
+# One image for migrate, web and worker (built once).
+x-app: &app
+  image: amarnama:latest
+  build:
+    context: .
+    target: runtime
+    args:
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+  env_file: .env
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-amarnama}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-amarnama}
+      POSTGRES_DB: ${POSTGRES_DB:-amarnama}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-amarnama} -d ${POSTGRES_DB:-amarnama}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # applies database migrations once, then exits
+  migrate:
+    <<: *app
+    command: alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+    volumes:
+      - datasets:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: celery -A app.core.celery_app:celery worker --loglevel=info --concurrency=${WORKER_CONCURRENCY:-2}
+    healthcheck:        # the image's check polls the web port; the worker answers a Celery ping instead
+      test: ["CMD-SHELL", "celery -A app.core.celery_app:celery inspect ping -d celery@$$HOSTNAME --timeout 5"]
+      interval: 30s
+      timeout: 15s
+      start_period: 20s
+      retries: 3
+    volumes:
+      - datasets:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  datasets:

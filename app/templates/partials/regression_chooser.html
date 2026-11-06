@@ -1,0 +1,28 @@
+{# Step 1: choose the outcome (Y). The recommended method and related predictors are preselected. #}
+{% from "macros.html" import type_badge, empty with context %}
+{% from "macros_ws.html" import model_query with context %}
+<section class="card">
+  <div class="card-header"><div><h2 class="card-title">{{ t("reg.chooseTitle") }}</h2><p class="card-description">{{ t("reg.chooseHelp") }}</p></div></div>
+  {% if candidates %}
+  <div class="grid grid-outcomes">
+    {% for item in candidates %}
+    <a class="outcome-card" href="/d/{{ dataset.id }}/regression?{{ {'y': item.column.name, 'choose': '1'}|urlencode }}"
+       hx-get="/d/{{ dataset.id }}/regression?{{ {'y': item.column.name, 'choose': '1'}|urlencode }}" hx-target="#regression-area" hx-swap="innerHTML" hx-push-url="true">
+      <b><bdi>{{ item.column.name }}</bdi></b>
+      <span class="row tight">{{ type_badge(item.column) }}<span class="muted small">{{ item.method }}</span></span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}{{ empty(t("reg.noVariables")) }}{% endif %}
+</section>
+{% if (ws.overview or {}).get("suggestions") %}
+<section class="card">
+  <div class="card-header"><div><h2 class="card-title">{{ t("reg.presets") }}</h2><p class="card-description">{{ t("ov.suggestedHelp") }}</p></div></div>
+  <ul class="hints">
+    {% for s in ws.overview.suggestions %}
+    <li><span>{{ t("ov.suggestionText", y=bdi(s.y), xs=bdi(s.xs|join(", "))) }} <span class="muted small">· {{ t("method." ~ s.method) }}</span></span>
+      <a class="btn btn-primary btn-sm" href="/d/{{ dataset.id }}/regression?{{ model_query(s.y, s.xs, s.method) }}">{{ t("ov.runModel") }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}

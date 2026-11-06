@@ -1,0 +1,69 @@
+"""What every estimator receives (Context) and how it reports coefficients (coefficient rows)."""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from app.datasets.typing import ColumnInfo
+from app.regression.spec import ModelSpec
+
+
+@dataclass
+class Context:
+    spec: ModelSpec
+    outcome: ColumnInfo
+    y: np.ndarray                         # outcome on complete rows (logged / coded as the method needs)
+    X: np.ndarray                         # predictors on complete rows, no intercept (n × p)
+    predictors: list[dict]                # name + meta per column of X
+    column_types: dict[str, str]          # type of every source column (for joint tests)
+    warnings: list[dict] = field(default_factory=list)
+    clusters: np.ndarray | None = None    # cluster index per row (OLS clustered errors)
+    entities: np.ndarray | None = None    # panel unit per row (fixed effects)
+    instruments: np.ndarray | None = None # IV: excluded instruments (n × q)
+    instrument_names: list[str] = field(default_factory=list)
+
+    @property
+    def n(self) -> int:
+        return len(self.y)
+
+
+def _float(v) -> float:
+    v = float(v)
+    return v if np.isfinite(v) else float("nan")
+
+
+def coefficient_row(*, name: str, meta: dict | None, b, se, stat, p, lo, hi, sd_x: float = 0.0, sd_y: float = 1.0, group: str | None = None) -> dict:
+    """One coefficient. `sb/slo/shi` are the standardized effect (b·sd(x)/sd(y)) used to compare predictors."""
+    row = {"name": name, "meta": meta, "group": group, "b": _float(b), "se": _float(se), "stat": _float(stat),
+           "p": _float(p), "lo": _float(lo), "hi": _float(hi)}
+    if meta:
+        factor = sd_x / sd_y if sd_y else 0.0
+        row.update(sb=row["b"] * factor, slo=row["lo"] * factor, shi=row["hi"] * factor)
+    return row
+
+
+def rows_from_arrays(ctx: Context, params, bse, stats, pvalues, ci, *, constant: bool = True, sd_y: float = 1.0,
+                     constant_name: str = "_cons") -> list[dict]:
+    """Coefficient rows for [intercept, predictors...] given aligned arrays (ci is n × 2)."""
+    params, bse, stats, pvalues, ci = (np.asarray(a, dtype=float) for a in (params, bse, stats, pvalues, ci))
+    rows = []
+    offset = 1 if constant else 0
+    if constant:
+        rows.append(coefficient_row(name=constant_name, meta=None, b=params[0], se=bse[0], stat=stats[0], p=pvalues[0], lo=ci[0, 0], hi=ci[0, 1]))
+    for j, predictor in enumerate(ctx.predictors):
+        i = j + offset
+        rows.append(coefficient_row(name=predictor["name"], meta=predictor["meta"], b=params[i], se=bse[i], stat=stats[i],
+                                    p=pvalues[i], lo=ci[i, 0], hi=ci[i, 1], sd_x=float(np.std(ctx.X[:, j], ddof=1)), sd_y=sd_y))
+    return rows
+
+
+def thin(values, limit: int = 1500) -> list[float]:
+    """At most `limit` evenly spaced points, for diagnostic plots."""
+    arr = np.asarray(values, dtype=float)
+    step = max(1, int(np.ceil(len(arr) / limit)))
+    return arr[::step].round(6).tolist()
+
+
+def information(llf: float, parameters: int, n: int) -> dict:
+    """Log-likelihood, AIC and BIC (parameters = estimated coefficients, the Stata convention)."""
+    return {"logLik": float(llf), "aic": float(-2 * llf + 2 * parameters), "bic": float(-2 * llf + parameters * np.log(n))}

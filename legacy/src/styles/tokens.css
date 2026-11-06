@@ -1,0 +1,108 @@
+/*
+ * Design tokens (shadcn convention: HSL channels used as hsl(var(--token))).
+ * Palette (Luca Davincci): navy #213843 · teal #468D8B · sea #74B3A8 · cream #F6DAC0 · apricot #FEAF76 · terracotta #DA6D58.
+ * Light theme: warm cream surfaces, navy text, teal as the action colour.
+ * Dark theme: navy surfaces, cream text, sea-green as the action colour.
+ * Data colours keep their meaning: teal/sea = positive, terracotta = negative, apricot = highlights.
+ * Shades marked "(text)" are darkened/lightened versions of palette colours so text stays readable (WCAG AA).
+ */
+:root {
+  --background: 31 52% 95%;            /* cream, lightened */
+  --foreground: 199 34% 20%;           /* navy #213843 */
+  --card: 30 100% 99%;
+  --card-foreground: 199 34% 20%;
+  --muted: 31 55% 96.5%;
+  --muted-foreground: 199 14% 40%;
+  --secondary: 30 42% 91%;             /* control fill */
+  --secondary-foreground: 199 34% 20%;
+  --accent: 170 32% 92%;               /* sea, very light */
+  --accent-foreground: 178 40% 27%;
+  --border: 30 32% 87%;
+  --input: 30 24% 79%;
+  --primary: 178 36% 35%;              /* teal #468D8B (text) */
+  --primary-foreground: 0 0% 100%;
+  --destructive: 9 60% 47%;            /* terracotta #DA6D58 (text) */
+  --success: 178 40% 30%;
+  --success-fill: 169 30% 52%;         /* sea #74B3A8 */
+  --warning: 24 75% 38%;               /* apricot #FEAF76 (text) */
+  --ring: 178 36% 35%;
+  --on-fill: 199 34% 14%;             /* text on sea/apricot/terracotta fills, both themes */
+  --radius: 14px;
+  --shadow: 0 1px 2px hsl(199 34% 20% / .05), 0 6px 20px hsl(199 34% 20% / .06);
+  --material: 31 60% 97% / .78;        /* translucent bars */
+
+  --chart-1: 178 34% 41%;              /* teal #468D8B */
+  --chart-2: 169 32% 46%;              /* sea #74B3A8, deepened: positive effects */
+  --chart-3: 25 92% 62%;               /* apricot #FEAF76, deepened: highlights, means */
+  --chart-4: 9 63% 60%;                /* terracotta #DA6D58: negative effects */
+  --chart-5: 199 34% 26%;              /* navy #213843 */
+  --chart-6: 30 45% 62%;               /* cream #F6DAC0, deepened to show on light surfaces */
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Vazirmatn', system-ui, sans-serif;
+  --font-fa: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: 199 38% 10%;         /* navy, deepened */
+    --foreground: 31 60% 92%;          /* cream #F6DAC0 (text) */
+    --card: 199 34% 15%;
+    --card-foreground: 31 60% 92%;
+    --muted: 199 30% 19%;
+    --muted-foreground: 30 22% 72%;
+    --secondary: 199 28% 22%;
+    --secondary-foreground: 31 60% 92%;
+    --accent: 178 30% 23%;
+    --accent-foreground: 169 40% 78%;
+    --border: 199 26% 24%;
+    --input: 199 22% 33%;
+    --primary: 169 28% 58%;            /* sea #74B3A8 */
+    --primary-foreground: 199 34% 12%;
+    --destructive: 9 72% 66%;          /* terracotta #DA6D58 (text) */
+    --success: 169 36% 64%;
+    --success-fill: 169 30% 52%;
+    --warning: 25 98% 73%;             /* apricot #FEAF76 */
+    --ring: 169 28% 58%;
+    --shadow: 0 0 0 1px hsl(31 60% 92% / .04);
+    --material: 199 34% 15% / .78;
+    --chart-1: 169 28% 58%;            /* sea */
+    --chart-2: 165 40% 62%;            /* positive */
+    --chart-3: 25 98% 73%;             /* apricot */
+    --chart-4: 9 72% 66%;              /* terracotta: negative */
+    --chart-5: 30 70% 86%;             /* cream */
+    --chart-6: 178 34% 46%;            /* teal */
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --background: 199 38% 10%;
+  --foreground: 31 60% 92%;
+  --card: 199 34% 15%;
+  --card-foreground: 31 60% 92%;
+  --muted: 199 30% 19%;
+  --muted-foreground: 30 22% 72%;
+  --secondary: 199 28% 22%;
+  --secondary-foreground: 31 60% 92%;
+  --accent: 178 30% 23%;
+  --accent-foreground: 169 40% 78%;
+  --border: 199 26% 24%;
+  --input: 199 22% 33%;
+  --primary: 169 28% 58%;
+  --primary-foreground: 199 34% 12%;
+  --destructive: 9 72% 66%;
+  --success: 169 36% 64%;
+  --success-fill: 169 30% 52%;
+  --warning: 25 98% 73%;
+  --ring: 169 28% 58%;
+  --shadow: 0 0 0 1px hsl(31 60% 92% / .04);
+  --material: 199 34% 15% / .78;
+  --chart-1: 169 28% 58%;
+  --chart-2: 165 40% 62%;
+  --chart-3: 25 98% 73%;
+  --chart-4: 9 72% 66%;
+  --chart-5: 30 70% 86%;
+  --chart-6: 178 34% 46%;
+  color-scheme: dark;
+}

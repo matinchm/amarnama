@@ -1,0 +1,131 @@
+{# Step 2: settings (left pane) and results (right pane). The panes scroll independently.
+   Every change re-renders this area via HTMX and updates the URL (the model spec lives in the query string). #}
+{% from "macros.html" import csrf, type_badge with context %}
+{% from "macros_ws.html" import model_query with context %}
+{% set base = "/d/" ~ dataset.id ~ "/regression" %}
+<div class="regression-layout">
+  <form class="scroll-pane stack" id="model-form" hx-get="{{ base }}" hx-trigger="change[!target.matches('[data-filter]')]"
+        hx-target="#regression-area" hx-swap="innerHTML" hx-push-url="true" hx-indicator="#results-pane" data-skeleton="results" data-skeleton-into="#results-pane">
+    <input type="hidden" name="y" value="{{ outcome.name }}">
+
+    <section class="card stack">
+      <div class="row between">
+        <span class="label flush">{{ t("reg.outcome") }}</span>
+        <a class="btn btn-link small" href="{{ base }}" hx-get="{{ base }}" hx-target="#regression-area" hx-push-url="true">{{ t("reg.changeOutcome") }}</a>
+      </div>
+      <div class="row"><b class="text-md"><bdi>{{ outcome.name }}</bdi></b>{{ type_badge(outcome) }}</div>
+      {% if outcome.type == "binary" and outcome.levels|length == 2 %}
+      <div class="row small between">
+        <span class="muted">{{ t("reg.positiveLevel", level=bdi(outcome.levels[1])) }}</span>
+        <button class="btn btn-outline btn-sm" type="button" hx-post="/d/{{ dataset.id }}/columns/positive"
+                hx-vals='{{ {"column": outcome.name, "level": outcome.levels[0], "back": base ~ "?" ~ spec.query()}|tojson }}'>{{ t("reg.flip") }}</button>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="card stack">
+      <label class="field"><span class="label">{{ t("reg.method") }}</span>
+        <select class="select" name="method">
+          {% for m in methods %}<option value="{{ m.id }}" {% if m.id == method %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+        </select></label>
+      <p class="muted small">{{ rationale }}</p>
+    </section>
+
+    <section class="card stack">
+      <div class="row between">
+        <span class="label flush">{{ t("reg.predictors") }}</span>
+        <span class="row tight">
+          {% if informative %}<button class="btn btn-ghost btn-sm" type="button" data-action="select-stars">{{ t("reg.pickStars") }}</button>{% endif %}
+          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-predictors">{{ t("reg.clear") }}</button>
+        </span>
+      </div>
+      {% if predictors|length > 8 %}<input class="input input-sm" type="search" data-filter=".predictor-chip" placeholder="{{ t('reg.searchPredictors') }}" aria-label="{{ t('reg.searchPredictors') }}">{% endif %}
+      <div class="chips">
+        {% for c in predictors %}
+        <label class="chip predictor-chip" {% if c.name in informative %}title="{{ t('reg.starHelp') }}"{% endif %}>
+          <input type="checkbox" name="x" value="{{ c.name }}" {% if c.name in spec.x %}checked{% endif %} {% if c.name in informative %}data-star{% endif %}>
+          {% if c.name in informative %}<span class="chip-star" aria-hidden="true">★</span>{% endif %}<bdi>{{ c.name }}</bdi>
+        </label>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="card stack">
+      {% if outcome.type != "binary" and family in ("linear", "count", "penalized") and method not in ("poisson", "negbin") %}
+      <label class="switch-row"><input class="switch" type="checkbox" name="log" value="1" {% if spec.log %}checked{% endif %}>{{ t("opt.log") }}</label>
+      {% endif %}
+      {% if lpm %}
+      <label class="switch-row"><input class="switch" type="checkbox" checked disabled>{{ t("opt.robust") }}</label>
+      <p class="muted small">{{ t("opt.robustForced") }}</p>
+      {% elif robust_allowed %}
+      <label class="switch-row"><input class="switch" type="checkbox" name="robust" value="1" {% if spec.robust %}checked{% endif %}>{{ t("opt.robust") }}</label>
+      {% endif %}
+      {% if cluster_allowed %}
+      <label class="field"><span class="label">{{ t("opt.cluster") }}</span>
+        <select class="select select-sm" name="cluster">
+          <option value="">{{ t("reg.none") }}</option>
+          {% for c in group_columns %}<option value="{{ c.name }}" {% if c.name == spec.cluster %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
+        <span class="muted small">{{ t("opt.clusterHelp") }}</span></label>
+      {% endif %}
+      {% if method == "quantile" %}
+      <label class="field"><span class="label">{{ t("opt.tau") }} (τ)</span>
+        <select class="select select-sm" name="tau">{% for tau in taus %}<option value="{{ tau }}" {% if tau == spec.tau %}selected{% endif %}>{{ tau }}</option>{% endfor %}</select></label>
+      {% endif %}
+      {% if method == "fe" %}
+      <label class="field"><span class="label">{{ t("opt.entity") }}</span>
+        <select class="select select-sm" name="entity">
+          <option value="">{{ t("reg.none") }}</option>
+          {% for c in group_columns %}<option value="{{ c.name }}" {% if c.name == spec.entity %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
+        <span class="muted small">{{ t("opt.entityHelp") }}</span></label>
+      {% endif %}
+    </section>
+
+    <details class="disclosure" {% if method == "iv" or spec.sq or spec.ia %}open{% endif %}>
+      <summary>{{ t("reg.advanced") }}</summary>
+      <div class="disclosure-body stack">
+        {% if numeric_selected %}
+        <div class="field"><span class="label">{{ t("opt.squares") }}</span>
+          <div class="chips">{% for c in numeric_selected %}<label class="chip"><input type="checkbox" name="sq" value="{{ c.name }}" {% if c.name in spec.sq %}checked{% endif %}><bdi>{{ c.name }}</bdi>²</label>{% endfor %}</div></div>
+        {% endif %}
+        {% if interaction_columns|length >= 2 %}
+        <div class="field"><span class="label">{{ t("opt.interaction") }}</span>
+          <div class="row nowrap">
+            {% for name, current in [("ia", spec.ia), ("ib", spec.ib)] %}
+            <select class="select select-sm" name="{{ name }}">
+              <option value="">{{ t("reg.none") }}</option>
+              {% for c in interaction_columns %}<option value="{{ c.name }}" {% if c.name == current %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+            </select>{% if loop.first %}<span>×</span>{% endif %}
+            {% endfor %}
+          </div></div>
+        {% endif %}
+        {% if method == "iv" %}
+        <div class="field"><span class="label">{{ t("opt.endogenous") }}</span>
+          <div class="chips">{% for name in spec.x %}<label class="chip"><input type="checkbox" name="endog" value="{{ name }}" {% if name in spec.endog %}checked{% endif %}><bdi>{{ name }}</bdi></label>{% endfor %}</div></div>
+        <div class="field"><span class="label">{{ t("opt.instruments") }}</span>
+          <div class="chips">{% for c in instrument_candidates %}<label class="chip"><input type="checkbox" name="inst" value="{{ c.name }}" {% if c.name in spec.inst %}checked{% endif %}><bdi>{{ c.name }}</bdi></label>{% endfor %}</div>
+          <span class="muted small">{{ t("opt.instrumentsHelp") }}</span></div>
+        {% endif %}
+        {% if not numeric_selected and interaction_columns|length < 2 and method != "iv" %}<p class="muted small">{{ t("reg.pickPredictors") }}</p>{% endif %}
+      </div>
+    </details>
+
+    {% if status == "idle" and spec.x %}
+    <a class="btn btn-primary btn-md" href="{{ base }}?{{ spec.query(run=True) }}" hx-get="{{ base }}?{{ spec.query(run=True) }}" hx-target="#regression-area" hx-push-url="true">{{ t("reg.run") }}</a>
+    {% endif %}
+
+    {% if suggestions %}
+    <section class="card stack">
+      <span class="label flush">{{ t("reg.presets") }}</span>
+      {% for s in suggestions %}
+      <a class="list-row small" href="{{ base }}?{{ model_query(s.y, s.xs, s.method) }}" hx-get="{{ base }}?{{ model_query(s.y, s.xs, s.method) }}" hx-target="#regression-area" hx-push-url="true">{{ t("ov.suggestionText", y=bdi(s.y), xs=bdi(s.xs|join(", "))) }}</a>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </form>
+
+  <div class="results-pane stack" id="results-pane" aria-live="polite">
+    {% include "partials/regression_results.html" %}
+  </div>
+</div>

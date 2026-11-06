@@ -1,0 +1,60 @@
+{# Loading placeholders. Same shapes, radii and gaps as the real components, so nothing jumps when content arrives. #}
+
+{% macro stats(n=3) -%}
+<div class="sk-grid cols-3">{% for _ in range(n) %}<div class="sk-card"><span class="sk sk-line w-50"></span><span class="sk sk-value"></span><span class="sk sk-line w-30"></span></div>{% endfor %}</div>
+{%- endmacro %}
+
+{% macro card(rows=3, chart=False) -%}
+<div class="sk-card">
+  <div class="sk-head"><span class="sk sk-title"></span><span class="sk sk-btn"></span></div>
+  {% if chart %}<span class="sk sk-chart"></span>{% endif %}
+  {% for _ in range(rows) %}<div class="sk-row"><span class="sk sk-line"></span><span class="sk sk-pill"></span></div>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro table(rows=6) -%}
+<div class="sk-table">{% for _ in range(rows) %}<div><span class="sk sk-line"></span><span class="sk sk-line"></span><span class="sk sk-line"></span><span class="sk sk-line"></span><span class="sk sk-line"></span></div>{% endfor %}</div>
+{%- endmacro %}
+
+{# overview: stats, two cards, a table #}
+{% macro workspace() -%}
+<div class="stack" role="status" aria-busy="true" aria-label="{{ t('app.loading') }}">
+  {{ stats(3) }}
+  <div class="sk-grid cols-2">{{ card(3) }}{{ card(3) }}</div>
+  {{ table(6) }}
+</div>
+{%- endmacro %}
+
+{# model results: stats, chart card, coefficient table #}
+{% macro results() -%}
+<div class="stack" role="status" aria-busy="true" aria-label="{{ t('app.loading') }}">
+  {{ stats(3) }}
+  {{ card(2, chart=True) }}
+  {{ table(5) }}
+</div>
+{%- endmacro %}
+
+{# relationships: the variable pickers, a chart, a card #}
+{% macro pair() -%}
+<div class="stack" role="status" aria-busy="true" aria-label="{{ t('app.loading') }}">
+  <div class="sk-card"><div class="sk-head"><span class="sk sk-btn"></span><span class="sk sk-btn"></span></div></div>
+  {{ stats(3) }}
+  {{ card(1, chart=True) }}
+</div>
+{%- endmacro %}
+
+{# sidebar: the profile card and the variable list #}
+{% macro panel() -%}
+<div class="sidebar-body" role="status" aria-busy="true" aria-label="{{ t('app.loading') }}">
+  <div class="sk-card"><div class="sk-head"><span class="sk sk-title"></span><span class="sk sk-pill"></span></div><span class="sk sk-line w-90"></span><span class="sk sk-line w-70"></span><span class="sk sk-chart"></span></div>
+  {% for _ in range(5) %}<div class="sk-row"><span class="sk sk-line"></span><span class="sk sk-pill"></span></div>{% endfor %}
+</div>
+{%- endmacro %}
+
+{# a freshly dropped file #}
+{% macro importing() -%}
+<div class="sk-card" role="status" aria-busy="true" aria-label="{{ t('home.uploading') }}">
+  <div class="sk-head"><span class="sk sk-title"></span><span class="sk sk-pill"></span></div>
+  <span class="sk sk-line w-90"></span><span class="sk sk-line w-50"></span>
+</div>
+{%- endmacro %}

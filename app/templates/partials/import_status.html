@@ -1,0 +1,16 @@
+{% from "macros.html" import csrf, alert, computing with context %}
+{% if error %}
+  {{ alert(t(error, **(params or {})), "destructive") }}
+{% elif sheets %}
+  <form class="card stack" hx-post="/projects/{{ project.id }}/imports/{{ task_id }}/sheet" hx-target="#import-status" data-skeleton="import" data-skeleton-into="#import-status" data-skeleton-delay="0">
+    {{ csrf() }}
+    <b>{{ t("app.sheet") }}</b>
+    <div class="stack tight">
+      {% for sheet in sheets %}<button class="list-row" type="submit" name="sheet" value="{{ sheet }}"><bdi>{{ sheet }}</bdi></button>{% endfor %}
+    </div>
+  </form>
+{% else %}
+  <div class="card" hx-get="/projects/{{ project.id }}/imports/{{ task_id }}" hx-trigger="load delay:1s" hx-target="#import-status" hx-swap="innerHTML">
+    {{ computing(t("app.reading") if stage == "reading" else t("app.building")) }}
+  </div>
+{% endif %}

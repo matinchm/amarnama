@@ -1,0 +1,198 @@
+{# Results in three levels: summary in plain language → the coefficient table → specialist details. #}
+{% from "macros.html" import stat, alert, computing, empty, sig_badge, csrf with context %}
+{% from "macros_ws.html" import export_button, export_slot with context %}
+{% set base = "/d/" ~ dataset.id ~ "/regression" %}
+{% set q = spec.query(run=spec.run) %}
+
+{% macro spec_inputs(spec) -%}
+  {% for key in ("y", "method", "entity", "cluster", "ia", "ib") %}{% if spec[key] %}<input type="hidden" name="{{ key }}" value="{{ spec[key] }}">{% endif %}{% endfor %}
+  {% for key in ("x", "endog", "inst", "sq") %}{% for v in spec[key] %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endfor %}
+  {% if spec.log %}<input type="hidden" name="log" value="1">{% endif %}
+  {% if spec.robust %}<input type="hidden" name="robust" value="1">{% endif %}
+  <input type="hidden" name="tau" value="{{ spec.tau }}"><input type="hidden" name="run" value="1">
+{%- endmacro %}
+
+{% if not spec.x %}
+  <div class="card">{{ empty(t("reg.pickPredictors")) }}</div>
+{% elif status == "idle" %}
+  <div class="card stack items-start">
+    <p>{{ t("reg.runPrompt", method=t("method." ~ method)) }}</p>
+    <a class="btn btn-primary btn-md" href="{{ base }}?{{ spec.query(run=True) }}" hx-get="{{ base }}?{{ spec.query(run=True) }}" hx-target="#regression-area" hx-push-url="true">{{ t("reg.run") }}</a>
+  </div>
+{% elif status == "pending" %}
+  <div class="card" hx-get="{{ base }}?{{ q }}" hx-trigger="load delay:1s" hx-target="#results-pane" hx-swap="innerHTML">{{ computing(t("reg.computing")) }}</div>
+{% elif error %}
+  {{ alert(error, "destructive") }}
+{% elif model %}
+{% set m = model %}
+{% set penalized = m.family == "penalized" %}
+{% set grouped = m.family == "multinomial" %}
+
+{# ---------- level 1: summary ---------- #}
+<section class="card stack">
+  <div class="card-header flush"><div><h2 class="card-title"><span class="level">1</span>{{ t("sec.summary") }}</h2><p class="card-description">{{ t("sec.summaryHelp") }}</p></div>
+    <span class="badge badge-primary">{{ t("method." ~ m.method) }}</span></div>
+  {{ alert(verdict.text, verdict.tone) }}
+  <div class="grid grid-stats">{% for s in key_stats[:3] %}{{ stat(s.label, s.value, s.hint) }}{% endfor %}</div>
+  <div class="grid grid-2">
+    <div class="card">
+      <h3 class="take-title">{{ t("take.matters") }}</h3><p class="muted small">{{ t("take.mattersHelp") }}</p>
+      {% if matters %}
+      <ol class="matters">
+        {% for item in matters %}
+        <li class="matter"><span class="matter-rank">{{ loop.index }}</span>
+          <div class="matter-body"><span>{{ item.text }}</span>
+            <div class="matter-scale"><div class="matter-meter"><i class="{{ 'is-up' if item.up else 'is-down' }}" style="width:{{ item.width }}%"></i></div>
+              <span class="matter-dir {{ 'is-up' if item.up else 'is-down' }}">{{ "▲" if item.up else "▼" }}</span></div></div></li>
+        {% endfor %}
+      </ol>
+      {% else %}<p class="muted small mt-2">{{ t("take.noneSignificant") }}</p>{% endif %}
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h3 class="take-title">{{ t("take.watch") }}</h3>
+        {% if watch %}<ul class="bullets small">{% for w in watch %}<li>{{ w }}</li>{% endfor %}</ul>{% else %}<p class="muted small">{{ t("take.allGood") }}</p>{% endif %}
+      </div>
+      <div class="card">
+        <h3 class="take-title">{{ t("take.next") }}</h3>
+        <ul class="hints">
+          {% for step in steps %}
+          <li><span class="small">{{ step.text }}</span>
+            {% if step.change %}<a class="btn btn-outline btn-sm" href="{{ base }}?{{ spec.query(**step.change) }}" hx-get="{{ base }}?{{ spec.query(**step.change) }}" hx-target="#regression-area" hx-push-url="true">{{ step.label }}</a>
+            {% elif loop.last %}<a class="btn btn-link small" href="#comparison">{{ t("cmp.add") }}</a>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ---------- level 2: the coefficient table ---------- #}
+<section class="card stack coef-table">
+  <div class="card-header flush">
+    <div><h2 class="card-title"><span class="level">2</span>{{ t("coef.title") }}</h2><p class="card-description">{{ summary }}</p></div>
+    <div class="row">
+      {{ export_button(dataset, "coefficients", spec.query(), t("exp.button")) }}
+      <a class="btn btn-outline btn-sm" href="/d/{{ dataset.id }}/report?{{ spec.query() }}">{{ t("exp.report") }}</a>
+    </div>
+  </div>
+  {{ export_slot("coefficients") }}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr>
+        {% if grouped %}<th>{{ t("cmp.outcome") }}</th>{% endif %}
+        <th>{{ t("col.variable") }}</th><th class="num-col">{{ t("col.coef") }}</th>
+        {% if penalized %}<th class="num-col">{{ t("col.stdEffect") }}</th><th>{{ t("col.status") }}</th>
+        {% else %}
+          <th class="num-col">{{ t("col.se") }}</th><th class="num-col">{{ stat_label }}</th><th class="num-col">p</th><th class="num-col">{{ t("col.ci") }}</th>
+          {% if has_ratio %}<th class="num-col">{{ m.ratio_label }}</th>{% endif %}
+          {% if has_effect %}<th class="num-col">{{ t("col.ame") }}</th>{% endif %}
+          <th></th>
+        {% endif %}
+      </tr></thead>
+      <tbody>
+        {% for r in m.rows %}
+        <tr>
+          {% if grouped %}<td><bdi>{{ r.group or "" }}</bdi></td>{% endif %}
+          <td>{% if r.meta %}<bdi>{{ r.name }}</bdi>{% else %}{{ t("coef.constant") }}{% endif %}</td>
+          <td class="num-col strong-col">{{ r.b|fmt }}{% if not penalized %}<sup>{{ r.p|stars }}</sup>{% endif %}</td>
+          {% if penalized %}
+            <td class="num-col">{{ r.sb|fmt(3) if r.meta else "" }}</td>
+            <td>{% if r.meta %}{{ t("word.kept") if r.selected else t("word.dropped") }}{% endif %}</td>
+          {% else %}
+            <td class="num-col">{{ r.se|fmt }}</td><td class="num-col">{{ r.stat|fmt(3) }}</td><td class="num-col">{{ r.p|fmt_p }}</td>
+            <td class="num-col">[{{ r.lo|fmt }}, {{ r.hi|fmt }}]</td>
+            {% if has_ratio %}<td class="num-col">{{ r.ratio|fmt if r.ratio is defined else "" }}</td>{% endif %}
+            {% if has_effect %}<td class="num-col">{{ r.effect|fmt if r.effect is defined else "" }}</td>{% endif %}
+            <td>{% if r.meta %}{{ sig_badge(r.p) }}{% endif %}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-foot"><tr><td colspan="12">{{ t("reg.seUsed", se=se_description) }}{% if not penalized %} · * p&lt;0.05 · ** p&lt;0.01 · *** p&lt;0.001{% endif %}{% if has_effect %} · {{ t("note.ame") }}{% endif %}</td></tr></tfoot>
+    </table>
+  </div>
+  {% if m.cutpoints %}<p class="muted small">cutpoints: {% for c in m.cutpoints %}<span class="num">{{ c|fmt }}</span>{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+  <form class="row" hx-post="{{ base }}/save" hx-target="#regression-area">
+    {{ csrf() }}{{ spec_inputs(spec) }}
+    <button class="btn btn-primary btn-sm" type="submit">+ {{ t("cmp.add") }}</button>
+  </form>
+</section>
+
+<div class="grid grid-2">
+  <section class="card">
+    <h3 class="take-title">{{ t("reg.interpretation") }}</h3>
+    {% if interpretation["items"] %}<ul class="bullets small mt-2">{% for item in interpretation["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
+    {% else %}<p class="muted small">{{ interpretation.empty }}</p>{% endif %}
+    {% if interpretation.rest %}<p class="muted small mt-3">{{ interpretation.rest }}</p>{% endif %}
+  </section>
+  <section class="card">
+    <h3 class="take-title">{{ t("reg.importance") }}</h3><p class="muted small">{{ t("reg.importanceHelp") }}</p>
+    {{ forest }}
+  </section>
+</div>
+
+{% if m.joint_tests %}
+<section class="card stack">
+  <div class="card-header flush"><div><h3 class="card-title">{{ t("joint.title") }}</h3><p class="card-description">{{ t("joint.help") }}</p></div>
+    {{ export_button(dataset, "joint", spec.query()) }}</div>
+  {{ export_slot("joint") }}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>{{ t("col.variable") }}</th><th>{{ t("joint.test") }}</th><th class="num-col">{{ t("joint.stat") }}</th><th class="num-col">p</th><th></th></tr></thead>
+    <tbody>{% for j in m.joint_tests %}<tr><td><bdi>{{ j.name }}</bdi></td><td>{{ j.test }}({{ j.q }}{{ ", " ~ j.df2 if j.df2 is defined }})</td><td class="num-col">{{ j.stat|fmt(4) }}</td><td class="num-col">{{ j.p|fmt_p }}</td><td>{{ sig_badge(j.p) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{# ---------- level 3: specialist ---------- #}
+<details class="disclosure">
+  <summary><span><span class="level">3</span>{{ t("sec.specialist") }} <span class="muted small">· {{ t("sec.specialistHelp") }}</span></span></summary>
+  <div class="disclosure-body stack">
+    {% if key_stats|length > 3 %}<div class="grid grid-stats">{% for s in key_stats[3:] %}{{ stat(s.label, s.value, s.hint) }}{% endfor %}</div>{% endif %}
+    {% if checks %}
+    <div class="card"><h3 class="take-title">{{ t("reg.assumptions") }}</h3><p class="muted small">{{ t("reg.assumptionsHelp") }}</p>
+      <div class="checks mt-3">{% for c in checks %}<div class="check check-{{ c.status }}"><span class="check-icon">{{ "✓" if c.status == "pass" else "!" }}</span><span>{{ c.text }}</span></div>{% endfor %}</div></div>
+    {% endif %}
+    {% if diagnostics %}
+    <div class="card"><h3 class="take-title">{{ t("reg.diagnostics") }}</h3><p class="muted small">{{ t("diag.residualsHelp") }}</p>
+      <div class="grid grid-2 mt-3">
+        <div><b class="small">{{ t("diag.actualVsFitted") }}</b>{{ diagnostics.actual }}</div>
+        <div><b class="small">{{ t("diag.residuals") }}</b>{{ diagnostics.residuals }}</div>
+        <div><b class="small">{{ t("diag.residualDistribution") }}</b>{{ diagnostics.distribution }}</div>
+      </div></div>
+    {% endif %}
+    {% if roc %}<div class="card"><h3 class="take-title">{{ t("chart.roc") }}</h3>{{ roc }}</div>{% endif %}
+  </div>
+</details>
+{% endif %}
+
+{# ---------- comparison of saved models ---------- #}
+<section class="card stack" id="comparison">
+  <div class="card-header flush">
+    <div><h2 class="card-title">{{ t("cmp.title") }}</h2><p class="card-description">{{ t("cmp.description") }}</p></div>
+    {% if saved %}{{ export_button(dataset, "comparison") }}{% endif %}
+  </div>
+  {{ export_slot("comparison") }}
+  {% if saved %}
+  {% set keys = [] %}{% for s in saved %}{% for r in s.rows %}{% if r.key not in keys %}{% set _ = keys.append(r.key) %}{% endif %}{% endfor %}{% endfor %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th></th>{% for s in saved %}<th class="num-col">
+      <div class="row end tight">{{ t("cmp.label", n=s.label) }}
+        <button class="icon-btn" type="button" title="{{ t('cmp.remove') }}" hx-post="{{ base }}/saved/{{ s.id }}/delete" hx-vals='{{ {"back": spec.query(run=spec.run)}|tojson }}' hx-target="#regression-area">✕</button></div></th>{% endfor %}</tr></thead>
+    <tbody>
+      <tr><td class="muted">{{ t("cmp.outcome") }}</td>{% for s in saved %}<td class="num-col"><bdi>{{ s.outcome }}</bdi><br><span class="muted small">{{ t("method." ~ s.method) }}</span></td>{% endfor %}</tr>
+      {% for key in keys %}
+      <tr><td>{% if key == "_cons" or key.endswith(": _cons") %}{{ t("coef.constant") }}{% else %}<bdi>{{ key }}</bdi>{% endif %}</td>
+        {% for s in saved %}{% set r = s.rows|selectattr("key", "equalto", key)|first %}
+        <td class="num-col">{% if r %}{{ r.b|fmt }}<sup>{{ r.p|stars }}</sup><br><span class="muted small">({{ r.se|fmt }})</span>{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+      <tr><td class="muted">N</td>{% for s in saved %}<td class="num-col">{{ s.n|count }}</td>{% endfor %}</tr>
+      <tr><td class="muted">R² / pseudo-R²</td>{% for s in saved %}<td class="num-col">{{ (s.fit.r2 if s.fit.r2 is not none else s.fit.pseudo)|fmt(3) }}</td>{% endfor %}</tr>
+      <tr><td class="muted">AIC</td>{% for s in saved %}<td class="num-col">{{ s.fit.aic|fmt(6) }}</td>{% endfor %}</tr>
+      <tr><td class="muted">BIC</td>{% for s in saved %}<td class="num-col">{{ s.fit.bic|fmt(6) }}</td>{% endfor %}</tr>
+      <tr><td class="muted">{{ t("cmp.se") }}</td>{% for s in saved %}<td class="num-col small">{{ s.se_type }}</td>{% endfor %}</tr>
+    </tbody>
+    <tfoot class="table-foot"><tr><td colspan="{{ saved|length + 1 }}">{{ t("cmp.note") }}</td></tr></tfoot>
+  </table></div>
+  {% else %}<p class="muted small">{{ t("hint.compare") }}</p>{% endif %}
+</section>

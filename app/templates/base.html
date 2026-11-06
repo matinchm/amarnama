@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ dir }}" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="theme-color" content="#0b8a5e">
+  <title>{% block title %}{{ t("app.name") }}{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', path='img/favicon.svg') }}" type="image/svg+xml">
+  <script>
+    (function () {   /* theme before first paint: saved choice, else the system's */
+      var root = document.documentElement;
+      root.classList.remove('no-js');
+      try {
+        var theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        root.dataset.theme = theme;
+      } catch (e) { root.dataset.theme = 'light'; }
+    })();
+  </script>
+  {# Everything is served by this app: no third-party host can stall the page. The main text font is preloaded. #}
+  <link rel="preload" href="{{ url_for('static', path='vendor/fonts/' ~ ('vazirmatn-33.0.3.woff2' if lang == 'fa' else 'inter-5.1.0-latin.woff2')) }}" as="font" type="font/woff2" crossorigin>
+  {% for sheet in ("fonts", "tokens", "base", "components", "layout") %}
+  <link rel="stylesheet" href="{{ url_for('static', path='css/' ~ sheet ~ '.css') }}?v={{ asset_version }}">
+  {% endfor %}
+  {% block styles %}{% endblock %}
+  <script src="{{ url_for('static', path='vendor/htmx-1.9.12.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/app.js') }}?v={{ asset_version }}" defer></script>
+</head>
+{% from "macros.html" import logo, csrf, icon with context %}
+<body data-error-text="{{ t('err.generic') }}" hx-headers='{"{{ csrf_header }}": "{{ csrf_token }}"}'>
+  {% include "partials/icons.html" %}
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="/">{{ logo() }}<span>{{ t("app.name") }}</span></a>
+      <nav class="site-nav" aria-label="{{ t('nav.main') }}">
+        {% block nav %}
+        {% if active_nav %}
+          <a href="/projects" class="is-active">{{ t("nav.start") }}</a>
+        {% else %}
+          <a href="/#how">{{ t("nav.how") }}</a>
+          <a href="/#features">{{ t("nav.features") }}</a>
+          <a href="/#methods">{{ t("nav.methods") }}</a>
+          <a href="/#privacy">{{ t("nav.privacy") }}</a>
+        {% endif %}
+        {% endblock %}
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-ghost btn-sm" href="/lang/{{ 'en' if lang == 'fa' else 'fa' }}" lang="{{ 'en' if lang == 'fa' else 'fa' }}">{{ "English" if lang == "fa" else "فارسی" }}</a>
+        <button class="icon-btn theme-toggle" type="button" data-action="theme-toggle" aria-label="{{ t('theme.toggle') }}" title="{{ t('theme.toggle') }}">{{ icon("moon", "moon") }}{{ icon("sun", "sun") }}</button>
+        {% if not auth_enabled %}
+          {% if active_nav %}
+          <span class="guest-chip" title="{{ t('guest.note', hours=guest_hours) }}"><span class="dot"></span><span>{{ t("guest.badge") }}</span><span class="long muted">· {{ t("guest.hint") }}</span></span>
+          <form method="post" action="/session/end" data-confirm="{{ t('guest.endConfirm') }}">{{ csrf() }}<button class="btn btn-outline btn-sm" type="submit" title="{{ t('guest.end') }}">{{ icon("trash") }}<span class="long">{{ t("guest.end") }}</span></button></form>
+          {% else %}
+          <a class="btn btn-primary btn-sm" href="/projects">{{ t("nav.start") }}</a>
+          {% endif %}
+        {% elif signed_in %}
+          {% if user %}<span class="guest-chip"><bdi>{{ user.username }}</bdi></span>{% endif %}
+          <form method="post" action="/logout">{{ csrf() }}<button class="btn btn-outline btn-sm" type="submit">{{ t("auth.logout") }}</button></form>
+        {% else %}
+          <a class="btn btn-ghost btn-sm" href="/login">{{ t("auth.login") }}</a>
+          <a class="btn btn-primary btn-sm" href="/signup">{{ t("auth.signupCta") }}</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+  <main id="main">{% block content %}{% endblock %}</main>
+  {% block footer %}{% endblock %}
+  {% include "partials/skeleton_templates.html" %}
+</body>
+</html>

@@ -1,0 +1,97 @@
+{% extends "workspace/layout.html" %}
+{% from "macros.html" import stat, alert, empty, type_badge with context %}
+{% from "macros_ws.html" import relation_text, model_query, export_button, export_slot with context %}
+{% block workspace %}
+{% if data.is_sample %}{{ alert(t("ov.sampleNoticeServer")) }}{% endif %}
+
+{% if show_workflow %}
+<section class="card" data-workflow>
+  <div class="card-header"><div><h2 class="card-title">{{ t("ov.workflow") }}</h2><p class="card-description">{{ t("ov.workflowHelp") }}</p></div>
+    <button class="btn btn-ghost btn-sm" type="button" data-action="hide-workflow">{{ t("ov.hideWorkflow") }}</button></div>
+  <div class="grid grid-steps">
+    {% for key, href in [("explore", "overview"), ("relate", "pair"), ("model", "regression")] %}
+    <a class="step" href="/d/{{ dataset.id }}/{{ href }}"><span class="step-number">{{ loop.index }}</span><div><b>{{ t("flow." ~ key ~ ".title") }}</b><p class="muted small">{{ t("flow." ~ key ~ ".text") }}</p></div></a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<div class="grid grid-stats">
+  {{ stat(t("ov.rows"), data.row_count|count) }}
+  {{ stat(t("ov.variables"), data.columns|length, t("ov.usable", count=usable_count)) }}
+  {{ stat(t("ov.completeness"), completeness|pct, t("ov.emptyCells", count=missing_cells|count)) }}
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-header"><div><h2 class="card-title">{{ t("ov.suggested") }}</h2><p class="card-description">{{ t("ov.suggestedHelp") }}</p></div></div>
+    {% if overview.suggestions %}
+    <ul class="hints">
+      {% for s in overview.suggestions %}
+      <li>
+        <span>{{ t("ov.suggestionText", y=bdi(s.y), xs=bdi(s.xs|join(", "))) }}<br><span class="muted small">{{ t("method." ~ s.method) }} · {{ "R²" if s.method == "ols" else t("stat.pseudoR2") }} = <span class="num">{{ s.score|fmt(2) }}</span></span></span>
+        <a class="btn btn-primary btn-sm" href="/d/{{ dataset.id }}/regression?{{ model_query(s.y, s.xs, s.method) }}">{{ t("ov.runModel") }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ empty(t("ov.noSuggestions")) }}{% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-header"><div><h2 class="card-title">{{ t("ov.standout") }}</h2><p class="card-description">{{ t("ov.standoutHelp") }}</p></div></div>
+    {% if overview.relations %}
+    <ul class="hints">
+      {% for r in overview.relations[:6] %}
+      {% set pa, pb = (r.a, r.b) if r.kind != "group" else (r.cat, r.num) %}
+      <li><span>{{ relation_text(r) }}</span><a class="btn btn-outline btn-sm" href="/d/{{ dataset.id }}/pair?{{ {'a': pa, 'b': pb}|urlencode }}">{{ t("ov.view") }}</a></li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ empty(t("ov.noFindings")) }}{% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-header"><div><h2 class="card-title">{{ t("ov.quality") }}</h2><p class="card-description">{{ t("ov.qualityHelp") }}</p></div></div>
+  {% if overview.quality %}
+  <div class="stack tight">
+    {% for note in overview.quality %}
+      {% if note.key == "ins.missing" %}
+        {% set items = [] %}{% for name, share in note.columns %}{% set _ = items.append(bdi(name) ~ " (" ~ share|pct ~ ")") %}{% endfor %}
+        {{ alert(t(note.key, list=items|join(", ")), note.tone) }}
+      {% else %}
+        {% set items = [] %}{% for name in note.columns %}{% set _ = items.append(bdi(name)) %}{% endfor %}
+        {{ alert(t(note.key, list=items|join(", ")), note.tone) }}
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% else %}{{ empty(t("take.allGood")) }}{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <div><h2 class="card-title">{{ t("desc.title") }}</h2><p class="card-description">{{ t("desc.help") }}</p></div>
+    {{ export_button(dataset, "descriptives") }}
+  </div>
+  {{ export_slot("descriptives") }}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>{{ t("col.variable") }}</th><th>{{ t("col.type") }}</th><th class="num-col">N</th><th class="num-col">{{ t("col.mean") }}</th><th class="num-col">{{ t("col.sd") }}</th><th class="num-col">min</th><th class="num-col">{{ t("stat.median") }}</th><th class="num-col">max</th><th></th></tr></thead>
+      <tbody>
+        {% for row in descriptives %}
+        <tr>
+          <td><b><bdi>{{ row.column }}</bdi></b>{% if row.binary %}<br><span class="muted small">= <bdi>{{ row.positive }}</bdi></span>{% endif %}</td>
+          <td>{{ t("type." ~ row.type) }}</td>
+          <td class="num-col">{{ row.n|count }}</td>
+          {% if row.categorical %}
+            <td colspan="5" class="muted">{{ t("col.levels") }}: <span class="num">{{ row.levels }}</span> · {{ t("col.mostCommon") }}: <bdi>{{ row.top }}</bdi> (<span class="num">{{ (100 * row.top_share)|round|int|pct }}</span>)</td>
+          {% else %}
+            <td class="num-col">{{ row.mean|fmt }}</td><td class="num-col">{{ row.sd|fmt }}</td><td class="num-col">{{ row.min|fmt }}</td><td class="num-col">{{ row.median|fmt }}</td><td class="num-col">{{ row.max|fmt }}</td>
+          {% endif %}
+          <td class="w-chart">{{ mini_charts.get(row.column, "") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

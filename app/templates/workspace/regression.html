@@ -1,0 +1,6 @@
+{% extends "workspace/layout.html" %}
+{% block workspace %}
+<div id="regression-area" class="stack" data-skeleton="regression">
+  {% if candidates is defined %}{% include "partials/regression_chooser.html" %}{% else %}{% include "partials/regression_main.html" %}{% endif %}
+</div>
+{% endblock %}

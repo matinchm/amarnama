@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, alert, icon with context %}
+{% set active_nav = "start" %}
+{% block title %}{{ t("home.title") }} · {{ t("app.name") }}{% endblock %}
+{% block content %}
+<div class="container page">
+  <div class="start page-enter">
+    <div class="start-head">
+      <h1 class="page-title">{{ t("home.title") }}</h1>
+      <p class="muted">{{ t("home.subtitle") }}</p>
+    </div>
+
+    <form hx-post="/projects/upload" hx-encoding="multipart/form-data" hx-target="#import-status" hx-swap="innerHTML" data-skeleton="import" data-skeleton-into="#import-status" data-skeleton-delay="0">
+      {{ csrf() }}
+      <label class="dropzone" data-dropzone>
+        <span class="tile">{{ icon("upload") }}</span>
+        <b>{{ t("home.dropTitle") }}</b>
+        <span class="muted small">{{ t("home.dropHelp") }}</span>
+        <span class="muted small num">xlsx · xls · csv · ods · tsv</span>
+        <span class="btn btn-primary btn-md">{{ t("app.openFile") }}</span>
+        <input type="file" name="file" accept=".xlsx,.xls,.csv,.ods,.tsv,.txt" hidden>
+      </label>
+    </form>
+    <div id="import-status" aria-live="polite"></div>
+
+    <div class="divider">{{ t("home.or") }}</div>
+
+    <div class="card sample-card">
+      <div class="row"><span class="tile amber">{{ icon("table") }}</span><div><b>{{ t("projects.trySample") }}</b><p class="muted small">{{ t("home.sampleHelp") }}</p></div></div>
+      <form method="post" action="/projects/sample" data-busy>{{ csrf() }}<button class="btn btn-outline btn-md" type="submit">{{ t("projects.trySample") }}</button></form>
+    </div>
+
+    {% if datasets %}
+    <section class="stack">
+      <div><h2 class="card-title">{{ t("home.recent") }}</h2><p class="card-description">{{ t("home.recentHelp") }}</p></div>
+      <div class="stack tight">
+        {% for dataset in datasets %}
+        <div class="recent-item">
+          <a href="/d/{{ dataset.id }}/overview" data-nav>
+            <b><bdi>{{ dataset.name }}</bdi></b>
+            <span class="muted small">{{ t("status.dataset", rows=dataset.row_count|count, columns=dataset.column_count) }}</span>
+          </a>
+          <a class="btn btn-outline btn-sm" href="/d/{{ dataset.id }}/overview" data-nav>{{ t("home.open") }}</a>
+          <form method="post" action="/d/{{ dataset.id }}/delete">{{ csrf() }}<button class="icon-btn" type="submit" aria-label="{{ t('home.remove') }}" title="{{ t('home.remove') }}">{{ icon("trash") }}</button></form>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if not auth_enabled %}<p class="muted small row center">{{ icon("shield") }}{{ t("guest.note", hours=guest_hours) }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

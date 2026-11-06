@@ -1,0 +1,84 @@
+{# Relationships tab: two selects, the test that fits their types, a chart and standout pairs. #}
+{% from "macros.html" import stat, alert, empty, sig_badge with context %}
+{% from "macros_ws.html" import relation_text, strength, model_query with context %}
+{% if usable|length < 2 %}
+  <div class="card">{{ empty(t("pair.needTwo")) }}</div>
+{% else %}
+<form class="card toolbar" hx-get="/d/{{ dataset.id }}/pair" hx-trigger="change" hx-target="#pair-main" hx-swap="innerHTML" hx-push-url="true">
+  {% for name, current, label in [("a", a, t("pair.first")), ("b", b, t("pair.second"))] %}
+  <label class="field"><span class="label">{{ label }}</span>
+    <select class="select" name="{{ name }}">
+      {% for c in usable %}<option value="{{ c.name }}" {% if c.name == current.name %}selected{% endif %}>{{ c.name }} · {{ t("type." ~ c.type) }}</option>{% endfor %}
+    </select></label>
+  {% endfor %}
+</form>
+
+{% if a.name == b.name %}
+  <div class="card">{{ empty(t("pair.pickDifferent")) }}</div>
+{% elif result %}
+<section class="card stack">
+  {% set r = result %}
+  {% if r.kind == "none" %}
+    {{ empty(t(r.reason)) }}
+  {% elif r.kind == "corr" %}
+    {% set direction = t("dir.positive" if r.r > 0 else "dir.negative") %}
+    {{ alert(t("pair.corrVerdict", strength=strength(r.strength), direction=direction, a=bdi(a.name), b=bdi(b.name), trend=t("word.tendsUp" if r.r > 0 else "word.tendsDown")) if r.p < 0.05 else t("pair.corrNone"), "success" if r.p < 0.05 else "info") }}
+    <div class="grid grid-stats">
+      {{ stat(t("pair.corr"), r.r|fmt(3), strength(r.strength) ~ " · " ~ direction) }}
+      {{ stat("p", r.p|fmt_p) }}
+      {{ stat(t("pair.pairs"), r.n|count) }}
+    </div>
+    {{ chart }}
+    <details class="disclosure"><summary>{{ t("pair.details") }}</summary><div class="disclosure-body">
+      <p class="muted small">{{ t("pair.fitLine", y=bdi(b.name), intercept=r.intercept|fmt, slope=r.slope|fmt, x=bdi(a.name), rho=r.rho|fmt(3)) }}</p>
+    </div></details>
+  {% elif r.kind == "group" %}
+    {% set two = r.test == "t" %}
+    {% set verdict = t("pair.groupVerdict", num=bdi(r.num), cat=bdi(r.cat), bold=("<b>"|safe) ~ t("word.significantDifference") ~ ("</b>"|safe)) %}
+    {{ alert((verdict ~ (" " ~ t("pair.diff", diff=r.diff|fmt, lo=r.diff_lo|fmt, hi=r.diff_hi|fmt) if two else "")) if r.p < 0.05 else t("pair.groupNone"), "success" if r.p < 0.05 else "info") }}
+    <div class="grid grid-stats">
+      {{ stat(t("pair.tStat") if two else t("pair.fStat"), r.stat|fmt(3), t("pair.welch") if two else "ANOVA") }}
+      {{ stat("p", r.p|fmt_p) }}
+      {{ stat(t("pair.effectD") if two else t("pair.effectEta"), (r.d if two else r.eta2)|fmt(3), strength(r.strength)) }}
+    </div>
+    {{ chart }}<p class="muted small">{{ t("pair.boxHelp") }}</p>
+    <details class="disclosure"><summary>{{ t("pair.details") }}</summary><div class="disclosure-body">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>{{ t("col.group") }}</th><th class="num-col">n</th><th class="num-col">{{ t("col.mean") }}</th><th class="num-col">{{ t("col.sd") }}</th><th class="num-col">{{ t("col.ci") }}</th></tr></thead>
+        <tbody>{% for g in r.groups %}<tr><td><bdi>{{ g.level }}</bdi></td><td class="num-col">{{ g.n|count }}</td><td class="num-col">{{ g.mean|fmt }}</td><td class="num-col">{{ g.sd|fmt }}</td><td class="num-col">[{{ g.lo|fmt }}, {{ g.hi|fmt }}]</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div></details>
+  {% else %}
+    {{ alert(t("pair.chiVerdict", a=bdi(a.name), b=bdi(b.name), bold=("<b>"|safe) ~ t("word.significantAssociation") ~ ("</b>"|safe), strength=strength(r.V)) if r.p < 0.05 else t("pair.chiNone"), "success" if r.p < 0.05 else "info") }}
+    {% if r.small_fraction > 0.2 %}{{ alert(t("pair.smallCells"), "warning") }}{% endif %}
+    <div class="grid grid-stats">
+      {{ stat("χ²", r.chi|fmt(3), "df = " ~ r.df) }}
+      {{ stat("p", r.p|fmt_p) }}
+      {{ stat(t("pair.cramer"), r.V|fmt(3), strength(r.V)) }}
+    </div>
+    {{ chart }}
+    <details class="disclosure"><summary>{{ t("pair.details") }}</summary><div class="disclosure-body">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th><bdi>{{ a.name }}</bdi> \ <bdi>{{ b.name }}</bdi></th>{% for c in r.col_levels %}<th class="num-col"><bdi>{{ c }}</bdi></th>{% endfor %}</tr></thead>
+        <tbody>{% for row in r.observed %}<tr><td><bdi>{{ r.row_levels[loop.index0] }}</bdi></td>{% for v in row %}<td class="num-col">{{ v|count }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    </div></details>
+  {% endif %}
+  {% if r.kind != "none" %}
+  <div><a class="btn btn-outline btn-md" href="/d/{{ dataset.id }}/regression?{{ model_query(b.name, [a.name]) }}">{{ t("pair.buildModel") }}</a></div>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+
+<section class="card">
+  <div class="card-header"><div><h2 class="card-title">{{ t("pair.standout") }}</h2><p class="card-description">{{ t("pair.standoutHelp") }}</p></div></div>
+  {% if overview and overview.relations %}
+  <div class="stack tight">
+    {% for rel in overview.relations %}
+    {% set pa, pb = (rel.a, rel.b) if rel.kind != "group" else (rel.cat, rel.num) %}
+    <button class="list-row" type="button" hx-get="/d/{{ dataset.id }}/pair?{{ {'a': pa, 'b': pb}|urlencode }}" hx-target="#pair-main" hx-swap="innerHTML" hx-push-url="true">{{ relation_text(rel) }}</button>
+    {% endfor %}
+  </div>
+  {% else %}{{ empty(t("pair.noRelations")) }}{% endif %}
+</section>

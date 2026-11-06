@@ -1,0 +1,38 @@
+{# Reusable UI pieces rendered server-side: icon, logo, buttons' helpers, badges, alerts, loading states. #}
+
+{% macro icon(name, cls="") -%}<svg class="icon {{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
+
+{% macro logo() -%}
+<svg viewBox="0 0 32 32" aria-hidden="true">
+  <defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:hsl(var(--grad-from))"/><stop offset="1" style="stop-color:hsl(var(--grad-to))"/></linearGradient></defs>
+  <rect x="0" y="0" width="32" height="32" rx="9" fill="url(#brand-g)"/>
+  <rect x="7.5" y="16" width="4.2" height="9" rx="1.6" fill="#fff"/>
+  <rect x="13.9" y="11" width="4.2" height="14" rx="1.6" fill="#fff" fill-opacity=".92"/>
+  <rect x="20.3" y="7" width="4.2" height="18" rx="1.6" fill="#fff" fill-opacity=".85"/>
+</svg>
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">{%- endmacro %}
+
+{% macro stat(label, value, hint=None) -%}
+<div class="card stat"><span class="stat-label">{{ label }}</span><span class="stat-value num">{{ value }}</span>{% if hint %}<span class="stat-hint">{{ hint }}</span>{% endif %}</div>
+{%- endmacro %}
+
+{% macro badge(text, tone="secondary") -%}<span class="badge badge-{{ tone }}">{{ text }}</span>{%- endmacro %}
+
+{% macro type_badge(column) -%}
+{% set tones = {"numeric": "primary", "ordinal": "violet", "binary": "success", "categorical": "warning"} %}
+{{ badge(t("type." ~ column.type), tones.get(column.type, "secondary")) }}
+{%- endmacro %}
+
+{% macro sig_badge(p) -%}
+{% if p is not none and p < 0.05 %}{{ badge(t("word.significantPlain"), "success") }}{% else %}{{ badge(t("word.notSignificantPlain"), "secondary") }}{% endif %}
+{%- endmacro %}
+
+{% macro alert(body, tone="info") -%}<div class="alert alert-{{ tone }}" role="{{ 'alert' if tone == 'destructive' else 'status' }}"><div class="alert-body">{{ body }}</div></div>{%- endmacro %}
+
+{% macro computing(text) -%}<div class="computing" role="status"><div class="spinner"></div><span>{{ text }}</span></div>{%- endmacro %}
+
+{% macro empty(text) -%}<div class="empty">{{ text }}</div>{%- endmacro %}
+
+{% macro type_list(items) -%}{% for item in items %}{{ bdi(item) }}{{ ", " if not loop.last }}{% endfor %}{%- endmacro %}

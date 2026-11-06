@@ -1,0 +1,28 @@
+# secrets and local settings: never commit
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# data created at runtime
+/data/
+*.parquet
+
+# Claude Code and editor files
+.claude/
+.idea/
+.vscode/
+
+# macOS
+.DS_Store
+
+# backups and archives
+*.zip

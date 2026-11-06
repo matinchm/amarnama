@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>آمارنما</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="../src/styles/main.css">
+</head>
+<body>
+<div id="app" class="app-root"></div>
+<div id="drop-zone" class="drop-zone"></div>
+<div id="toast" class="toast" hidden></div>
+<div id="busy" class="busy" role="status" aria-live="polite" hidden><div class="busy-card"><div class="spinner"></div><p id="busy-text"></p></div></div>
+<input type="file" id="file-input" accept=".xlsx,.xls,.xlsm,.ods,.csv" hidden>
+<script src="./vendor/xlsx.full.min.js"></script>
+<script type="module" src="../src/js/app.js"></script>
+</body>
+</html>

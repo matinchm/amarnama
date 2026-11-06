@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{# Analysis workspace: title bar, underline tabs, the Variables sidebar (dockable / floating) and the tab content. #}
+{% from "macros.html" import icon with context %}
+{% set active_nav = "start" %}
+{% block title %}{{ dataset.name }} · {{ t("tab." ~ tab) }} · {{ t("app.name") }}{% endblock %}
+{% block content %}
+<div class="workspace-bar">
+  <div class="container">
+    <div class="workspace-head">
+      <div class="row">
+        <a class="icon-btn" href="/projects" title="{{ t('ws.home') }}" aria-label="{{ t('ws.home') }}">{{ icon("arrow", "back") }}</a>
+        <div class="workspace-title"><b><bdi>{{ dataset.name }}</bdi></b><span class="muted small">{{ t("status.dataset", rows=data.row_count|count, columns=data.columns|length) }}</span></div>
+      </div>
+      <div class="row">
+        <button class="btn btn-outline btn-sm" type="button" data-action="sidebar-toggle" aria-pressed="{{ 'true' if sidebar_open else 'false' }}" aria-controls="sidebar">{{ icon("sliders") }}{{ t("tw.title") }}</button>
+        <a class="btn btn-primary btn-sm" href="/projects">{{ icon("plus") }}{{ t("ws.new") }}</a>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="{{ t('nav.tabs') }}">
+      {% for name in ("overview", "pair", "regression", "data") %}
+      <a class="tab" href="/d/{{ dataset.id }}/{{ name }}" data-nav {% if tab == name %}aria-current="page"{% endif %}>{{ t("tab." ~ name) }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+</div>
+<div class="container">
+  <div class="workspace">
+    <aside class="sidebar" id="sidebar" data-skeleton="panel" aria-label="{{ t('tw.title') }}" {% if not sidebar_open %}hidden{% endif %}>
+      {% include "partials/sidebar.html" %}
+    </aside>
+    <div class="workspace-main page-enter" id="workspace-main">
+      {% block workspace %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% endblock %}

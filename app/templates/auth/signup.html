@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, alert with context %}
+{% block title %}{{ t("auth.signup") }} · {{ t("app.name") }}{% endblock %}
+{% block content %}
+<section class="auth">
+  <form class="card auth-card" method="post" action="/signup">
+    {{ csrf() }}
+    <div class="stack tight"><h1 class="page-title">{{ t("auth.signupTitle") }}</h1><p class="muted">{{ t("auth.signupText") }}</p></div>
+    {% if error %}{{ alert(t(error), "destructive") }}{% endif %}
+    <label class="field"><span class="label">{{ t("auth.username") }}</span>
+      <input class="input" name="username" value="{{ username or '' }}" autocomplete="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\-]+" autofocus dir="ltr">
+      <span class="muted small">{{ t("auth.usernameHelp") }}</span></label>
+    <label class="field"><span class="label">{{ t("auth.password") }}</span><input class="input" type="password" name="password" autocomplete="new-password" required minlength="8" dir="ltr">
+      <span class="muted small">{{ t("auth.passwordHelp") }}</span></label>
+    <label class="field"><span class="label">{{ t("auth.passwordConfirm") }}</span><input class="input" type="password" name="password_confirm" autocomplete="new-password" required minlength="8" dir="ltr"></label>
+    <button class="btn btn-primary btn-md" type="submit">{{ t("auth.signup") }}</button>
+    <p class="muted small">{{ t("auth.haveAccount") }} <a class="btn-link" href="/login">{{ t("auth.login") }}</a></p>
+  </form>
+</section>
+{% endblock %}

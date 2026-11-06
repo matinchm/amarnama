@@ -1,0 +1,65 @@
+[tool.poetry]
+name = "amarnama"
+version = "2.0.0"
+description = "Econometrics workbench: upload a spreadsheet, explore it, and fit regression models."
+authors = ["Amarnama"]
+readme = "README.md"
+packages = [{ include = "app" }]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+fastapi = "^0.115.0"
+uvicorn = { extras = ["standard"], version = "^0.30.0" }
+jinja2 = "^3.1.4"
+python-multipart = "^0.0.9"
+itsdangerous = "^2.2.0"
+pydantic = "^2.8.0"
+pydantic-settings = "^2.4.0"
+sqlalchemy = { extras = ["asyncio"], version = "^2.0.32" }
+asyncpg = "^0.29.0"
+alembic = "^1.13.2"
+bcrypt = "^4.2.0"
+redis = "^6.1.0"   # kombu 5.6+ (Celery's Redis transport) needs redis-py 6.1+
+celery = "^5.4.0"
+pandas = "^2.2.2"
+numpy = "^1.26.4"
+scipy = "^1.14.0"
+statsmodels = "^0.14.2"
+linearmodels = "^6.0"
+scikit-learn = "^1.7.0"   # LassoCV(alphas=<int>)
+pyarrow = "^17.0.0"
+openpyxl = "^3.1.5"
+xlrd = "^2.0.1"
+odfpy = "^1.4.1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.3.2"
+pytest-asyncio = "^0.23.8"
+httpx = "^0.27.0"
+ruff = "^0.6.1"
+mypy = "^1.11.1"
+
+[build-system]
+requires = ["poetry-core>=1.8.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["alembic/versions", "legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = ["B008", "E501"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+ignore_missing_imports = true
+exclude = ["alembic/versions/", "legacy/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-ra --strict-markers"
