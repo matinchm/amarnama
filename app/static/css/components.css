@@ -32,7 +32,7 @@
 .badge { display: inline-flex; align-items: center; gap: var(--s-1); border-radius: var(--r-pill); padding: 0 var(--s-2); font-size: var(--fs-xs); font-weight: var(--fw-semibold); line-height: 22px; white-space: nowrap; }
 .badge-secondary, .badge-outline { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .badge-primary { background: hsl(var(--sky-soft)); color: hsl(var(--sky)); }
-.badge-success { background: hsl(var(--primary-soft)); color: hsl(var(--primary-text)); }
+.badge-success { background: hsl(var(--success-soft)); color: hsl(var(--success)); }
 .badge-warning { background: hsl(var(--amber-soft)); color: hsl(var(--amber)); }
 .badge-destructive { background: hsl(var(--coral-soft)); color: hsl(var(--coral)); }
 .badge-violet { background: hsl(var(--violet-soft)); color: hsl(var(--violet)); }
@@ -55,7 +55,7 @@
 .alert { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-md); border: 1px solid hsl(var(--border)); background: hsl(var(--card-raised)); font-size: var(--fs-base); }
 .alert-body { min-width: 0; flex: 1 1 260px; }
 .alert-info { border-color: hsl(var(--sky) / .3); background: hsl(var(--sky-soft)); }
-.alert-success { border-color: hsl(var(--primary) / .3); background: hsl(var(--primary-soft)); }
+.alert-success { border-color: hsl(var(--success) / .3); background: hsl(var(--success-soft)); }
 .alert-warning { border-color: hsl(var(--amber) / .35); background: hsl(var(--amber-soft)); }
 .alert-destructive { border-color: hsl(var(--coral) / .4); background: hsl(var(--coral-soft)); }
 
@@ -130,7 +130,7 @@
 .checks { display: flex; flex-direction: column; gap: var(--s-2); }
 .check { display: flex; gap: var(--s-3); align-items: flex-start; font-size: var(--fs-base); }
 .check-icon { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-xs); font-weight: var(--fw-bold); color: hsl(var(--on-fill)); }
-.check-pass .check-icon { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.check-pass .check-icon { background: hsl(var(--success)); color: hsl(var(--background)); }
 .check-warn .check-icon { background: hsl(var(--amber)); }
 
 .level { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; margin-inline-end: var(--s-2); font-size: var(--fs-xs); font-weight: var(--fw-bold); background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }

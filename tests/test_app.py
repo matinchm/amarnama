@@ -23,8 +23,9 @@ def test_landing_needs_no_account():
 
 def test_landing_renders_the_design_system_pieces():
     page = client.get("/", cookies={"lang": "en"}).text
-    for marker in ('id="sk-workspace"', 'id="i-upload"', 'data-action="theme-toggle"', "data-reveal"):
+    for marker in ('id="sk-workspace"', 'id="i-upload"', 'data-action="theme-toggle"', 'class="how"', 'class="features"'):
         assert marker in page
+    assert "data-reveal" not in page      # no section is hidden until it scrolls into view
 
 
 def test_auth_pages_lead_to_the_start_page_in_guest_mode():

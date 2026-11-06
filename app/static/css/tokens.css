@@ -1,8 +1,8 @@
 /*
  * Design tokens. One scale for everything: colour, type, space, radius, control height, motion.
- * Pattern after Kaggle: calm neutral surfaces, 1px hairline borders, flat solid controls, little shadow.
- * Identity: a green primary (lime → emerald gradient kept as an accent only) with saffron, coral, violet and
- * sky as secondary colours. Light is the default; dark follows the system or the header toggle
+ * Pattern and palette after Kaggle: calm neutral surfaces, 1px hairline borders, flat solid controls, little shadow.
+ * Identity: Kaggle blue (#20BEFF) as the primary, Google-style greys (#202124 text, #5F6368 muted, #DADCE0 lines),
+ * with amber, coral, violet and teal as secondary colours. Light is the default; dark follows the system or the header toggle
  * (<html data-theme>, set before first paint by the inline script in base.html).
  * Colours are HSL channels used as hsl(var(--token)).
  */
@@ -10,52 +10,53 @@
   color-scheme: light;
 
   /* surfaces */
-  --background: 150 14% 97%;
+  --background: 0 0% 96%;
   --card: 0 0% 100%;
-  --card-raised: 150 14% 96%;           /* nested surface inside a card */
-  --background-deep: 150 14% 95%;       /* inputs, segmented tracks */
-  --muted: 150 12% 93%;                 /* hover fill */
-  --secondary: 150 12% 90%;             /* selected fill, meter track */
-  --border: 150 12% 88%;
-  --border-strong: 150 10% 77%;
-  --input: 150 10% 74%;
+  --card-raised: 210 14% 97%;           /* nested surface inside a card */
+  --background-deep: 210 14% 95%;       /* inputs, segmented tracks */
+  --muted: 210 12% 94%;                 /* hover fill */
+  --secondary: 210 12% 91%;             /* selected fill, meter track */
+  --border: 220 9% 87%;
+  --border-strong: 215 8% 76%;
+  --input: 215 8% 72%;
 
   /* text */
-  --foreground: 160 22% 10%;
-  --muted-foreground: 160 8% 36%;
-  --subtle-foreground: 160 6% 46%;
+  --foreground: 210 5% 13%;
+  --muted-foreground: 213 5% 39%;
+  --subtle-foreground: 210 4% 46%;
 
-  /* primary (green) */
-  --primary: 160 88% 27%;
-  --primary-hover: 160 88% 22%;
+  /* primary (Kaggle blue) */
+  --primary: 196 100% 33%;
+  --primary-hover: 196 100% 28%;
   --primary-foreground: 0 0% 100%;
-  --primary-soft: 160 55% 94%;          /* tinted background */
-  --primary-text: 160 90% 23%;          /* text/icons on soft or plain surfaces */
-  --grad-from: 88 62% 46%;
-  --grad-to: 166 82% 33%;
+  --primary-soft: 197 100% 95%;          /* tinted background */
+  --primary-text: 196 100% 29%;          /* text/icons on soft or plain surfaces */
+  --grad-from: 197 100% 56%;
+  --grad-to: 211 100% 48%;
   --gradient: linear-gradient(100deg, hsl(var(--grad-from)), hsl(var(--grad-to)));
-  --ring: 160 80% 36%;
+  --ring: 197 100% 45%;
 
   /* secondary colours, each with a soft tint for badges and icon tiles */
-  --amber: 32 92% 38%;   --amber-soft: 40 100% 93%;
-  --coral: 6 76% 49%;    --coral-soft: 8 100% 95%;
+  --amber: 32 100% 38%;   --amber-soft: 40 100% 93%;
+  --coral: 4 78% 49%;    --coral-soft: 6 100% 95%;
   --violet: 262 56% 52%; --violet-soft: 262 80% 95%;
-  --sky: 203 82% 38%;    --sky-soft: 203 85% 94%;
+  --sky: 168 80% 28%;    --sky-soft: 168 60% 92%;
 
   /* meaning */
-  --success: var(--primary-text);
-  --warning: var(--amber);
+  --success: 150 62% 28%;
+  --success-soft: 150 55% 93%;
+  --warning: 32 100% 38%;
   --destructive: var(--coral);
-  --info: var(--sky);
+  --info: 196 100% 29%;
   --on-fill: 0 0% 100%;                 /* text on solid data colours (chart labels) */
-  --material: 0 0% 100% / .86;          /* translucent header */
+  --material: 0 0% 100% / .88;          /* translucent header */
 
   /* data colours: 2 = positive effect, 3 = highlight / mean, 4 = negative effect */
-  --chart-1: 122 42% 42%;
-  --chart-2: 160 78% 32%;
-  --chart-3: 36 92% 46%;
-  --chart-4: 6 76% 54%;
-  --chart-5: 190 72% 38%;
+  --chart-1: 197 100% 40%;
+  --chart-2: 196 100% 33%;
+  --chart-3: 36 100% 44%;
+  --chart-4: 4 78% 52%;
+  --chart-5: 168 70% 34%;
   --chart-6: 262 56% 58%;
 
   /* type */
@@ -78,8 +79,8 @@
   --h-sm: 32px; --h-md: 40px; --h-lg: 48px;   /* control heights */
 
   /* elevation: borders carry the layout; shadows only for things that float */
-  --shadow-sm: 0 1px 2px hsl(160 20% 10% / .06);
-  --shadow-md: 0 12px 32px hsl(160 25% 10% / .12), 0 2px 6px hsl(160 25% 10% / .06);
+  --shadow-sm: 0 1px 2px hsl(210 10% 10% / .06);
+  --shadow-md: 0 12px 32px hsl(210 15% 10% / .12), 0 2px 6px hsl(210 15% 10% / .06);
 
   /* motion */
   --ease: cubic-bezier(.2, .7, .2, 1);
@@ -88,43 +89,48 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: 160 14% 7%;
-  --card: 160 12% 10%;
-  --card-raised: 160 10% 13%;
-  --background-deep: 160 13% 8.5%;
-  --muted: 160 9% 15%;
-  --secondary: 160 8% 19%;
-  --border: 160 8% 19%;
-  --border-strong: 160 8% 28%;
-  --input: 160 8% 30%;
+  --background: 210 5% 11%;
+  --card: 210 4% 16%;
+  --card-raised: 210 4% 19%;
+  --background-deep: 210 5% 9%;
+  --muted: 210 4% 22%;
+  --secondary: 210 4% 25%;
+  --border: 210 4% 25%;
+  --border-strong: 210 4% 34%;
+  --input: 210 4% 36%;
 
-  --foreground: 150 14% 93%;
-  --muted-foreground: 150 8% 68%;
-  --subtle-foreground: 150 6% 56%;
+  --foreground: 210 14% 93%;
+  --muted-foreground: 210 7% 69%;
+  --subtle-foreground: 210 5% 56%;
 
-  --primary: 156 72% 54%;
-  --primary-hover: 156 72% 61%;
-  --primary-foreground: 160 40% 7%;
-  --primary-soft: 160 40% 15%;
-  --primary-text: 156 72% 62%;
-  --grad-from: 90 72% 62%;
-  --grad-to: 168 76% 50%;
-  --ring: 156 72% 54%;
+  --primary: 197 100% 56%;
+  --primary-hover: 197 100% 64%;
+  --primary-foreground: 210 15% 8%;
+  --primary-soft: 197 55% 17%;
+  --primary-text: 197 100% 68%;
+  --grad-from: 197 100% 62%;
+  --grad-to: 211 100% 62%;
+  --ring: 197 100% 62%;
 
   --amber: 40 95% 62%;   --amber-soft: 38 50% 15%;
-  --coral: 8 90% 69%;    --coral-soft: 6 45% 16%;
+  --coral: 6 90% 69%;    --coral-soft: 6 45% 16%;
   --violet: 262 85% 76%; --violet-soft: 262 35% 18%;
-  --sky: 202 90% 66%;    --sky-soft: 202 45% 15%;
+  --sky: 168 60% 55%;    --sky-soft: 168 40% 14%;
 
-  --on-fill: 160 40% 7%;
-  --material: 160 14% 7% / .82;
+  --on-fill: 210 15% 8%;
+  --material: 210 5% 11% / .82;
 
-  --chart-1: 100 60% 62%;
-  --chart-2: 156 70% 52%;
+  --chart-1: 197 100% 64%;
+  --chart-2: 197 100% 56%;
   --chart-3: 42 95% 60%;
   --chart-4: 6 88% 68%;
-  --chart-5: 190 78% 58%;
+  --chart-5: 168 60% 52%;
   --chart-6: 262 82% 74%;
+
+  --success: 150 58% 60%;
+  --success-soft: 150 40% 14%;
+  --warning: var(--amber);
+  --info: var(--primary-text);
 
   --shadow-sm: none;
   --shadow-md: 0 16px 40px hsl(0 0% 0% / .5);
