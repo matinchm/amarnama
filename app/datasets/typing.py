@@ -107,42 +107,75 @@ def _parse_number(value: object) -> float:
 
 
 # ---------- builders ----------
+# Cells are parsed once per distinct value (pd.factorize), not once per row: a 30-level column of a million rows
+# costs 30 parses. Numeric columns skip parsing entirely.
 
-def _count(values: list[str | None]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for v in values:
-        if v is not None:
-            counts[v] = counts.get(v, 0) + 1
-    return counts
+def _parse_cells(uniques, is_datetime: bool):
+    """Per distinct value: (missing, number, text, is_number, is_date) arrays, as the per-cell rules define them."""
+    m = len(uniques)
+    if is_datetime:
+        index = pd.DatetimeIndex(uniques)
+        return (np.zeros(m, bool), index.as_unit("ns").asi8 / 1e6, np.asarray(index.strftime("%Y-%m-%d"), dtype=object),
+                np.zeros(m, bool), np.ones(m, bool))
+    values = np.asarray(uniques, dtype=object)
+    if all(isinstance(v, str) for v in values):          # the usual case after cleaning (and every CSV column)
+        text = pd.Series(values, dtype=object).str.strip()
+        missing = text.str.lower().isin(_MISSING).to_numpy()
+        digits = text.str.translate(_DIGITS)
+        plain = digits.where(~digits.str.match(_THOUSANDS), digits.str.replace(",", "", regex=False))
+        is_number = plain.str.match(_NUMBER).to_numpy() & ~missing
+        number = np.full(m, np.nan)
+        number[is_number] = plain[is_number].astype(float).to_numpy()
+        is_date = ~is_number & ~missing & digits.str.match(_DATE_TEXT).to_numpy()
+        return missing, number, text.to_numpy(dtype=object), is_number, is_date
+    missing, is_number, is_date = np.zeros(m, bool), np.zeros(m, bool), np.zeros(m, bool)
+    number, texts = np.full(m, np.nan), np.empty(m, dtype=object)
+    for i, value in enumerate(values):                   # mixed cells (frames that skipped cleaning)
+        if _is_missing(value):
+            missing[i] = True
+        elif isinstance(value, pd.Timestamp):
+            is_date[i], number[i], texts[i] = True, value.value / 1e6, value.strftime("%Y-%m-%d")
+        else:
+            texts[i] = str(value).strip()
+            number[i] = _parse_number(value)
+            if not np.isnan(number[i]):
+                is_number[i] = True
+            elif _DATE_TEXT.match(texts[i].translate(_DIGITS)):
+                is_date[i] = True
+    return missing, number, texts, is_number, is_date
 
 
 def build_column(name: str, series: pd.Series, forced: str = "auto", positive: str | None = None):
     """Type one column. Returns (ColumnInfo, numeric array or None, category array or None)."""
-    raw = series.tolist()
-    n = len(raw)
+    n = len(series)
     info = ColumnInfo(name=name, type="empty", forced=forced, n=n)
-    nums = np.full(n, np.nan)
-    texts: list[str | None] = [None] * n
-    filled = numeric_count = date_count = 0
-    is_datetime = pd.api.types.is_datetime64_any_dtype(series)
+    numeric_dtype = pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series)
+    if numeric_dtype and forced != "categorical":         # numbers need no parsing
+        nums = series.to_numpy(dtype=float, na_value=np.nan)
+        filled = int(np.count_nonzero(~np.isnan(nums)))
+        info.n_missing = n - filled
+        if not filled:
+            return info, None, None
+        if forced == "ignore":
+            info.type = "id"
+            return info, nums, None
+        return _numeric_family(info, nums, "n" if forced == "auto" else forced, positive)
 
-    for i, value in enumerate(raw):
-        if _is_missing(value):
-            continue
-        filled += 1
-        if is_datetime or isinstance(value, pd.Timestamp):
-            date_count += 1
-            nums[i] = pd.Timestamp(value).value / 1e6
-            texts[i] = pd.Timestamp(value).strftime("%Y-%m-%d")
-            continue
-        text = str(value).strip()
-        texts[i] = text
-        number = _parse_number(value)
-        if not np.isnan(number):
-            nums[i] = number
-            numeric_count += 1
-        elif _DATE_TEXT.match(text.translate(_DIGITS)):
-            date_count += 1
+    codes, uniques = pd.factorize(series, use_na_sentinel=True)
+    if series.dtype == object and not all(isinstance(v, str) for v in uniques):
+        # mixed cells (frames that skipped cleaning): factorize would merge 1, 1.0 and True, which parse differently
+        codes, keyed = pd.factorize(pd.Series([(type(v), v) for v in series.tolist()], dtype=object))
+        uniques = np.array([value for _, value in keyed], dtype=object)
+    missing, number, text, is_number, is_date = _parse_cells(uniques, pd.api.types.is_datetime64_any_dtype(series))
+    present = codes >= 0
+    idx = np.where(present, codes, 0)
+    valid = present & ~missing[idx] if len(uniques) else present
+    per_value = np.bincount(codes[present], minlength=len(uniques))
+    used = (per_value > 0) & ~missing
+    filled = int(per_value[used].sum())
+    numeric_count = int(per_value[used & is_number].sum())
+    date_count = int(per_value[used & is_date].sum())
+    nums = np.where(valid & (is_number | is_date)[idx], number[idx], np.nan) if len(uniques) else np.full(n, np.nan)
 
     info.n_missing = n - filled
     if not filled:
@@ -154,11 +187,25 @@ def build_column(name: str, series: pd.Series, forced: str = "auto", positive: s
         return info, nums, None
     if mode == "date":
         info.type = "date"
-        info.n_unique = len({t for t in texts if t})
+        info.n_unique = len({t for t in text[used] if t})
         return info, nums, None
     if mode in ("n", "numeric", "ordinal"):
         return _numeric_family(info, nums, mode, positive)
-    return _categorical(info, texts, mode, filled, positive)
+    texts = np.where(valid, text[idx], None)
+    counts: dict[str, int] = {}
+    for t, c in zip(text[used], per_value[used], strict=True):   # first-appearance order: it breaks ties between levels
+        counts[t] = counts.get(t, 0) + int(c)
+    return _categorical(info, texts, counts, mode, filled, positive)
+
+
+def _labels_and_counts(nums: np.ndarray, unique: np.ndarray) -> tuple[np.ndarray, dict[str, int]]:
+    """Text label per row (None = missing) and the count of each label, for a column with few distinct numbers."""
+    labels = np.array([_label(u) for u in unique], dtype=object)
+    present = ~np.isnan(nums)
+    position = np.searchsorted(unique, np.where(present, nums, unique[0]))
+    cats = np.where(present, labels[position], None)
+    per_value = np.bincount(position[present], minlength=len(unique))
+    return cats, {label: int(c) for label, c in zip(labels, per_value, strict=True) if c}
 
 
 def _numeric_family(info: ColumnInfo, nums: np.ndarray, mode: str, positive: str | None):
@@ -181,8 +228,7 @@ def _numeric_family(info: ColumnInfo, nums: np.ndarray, mode: str, positive: str
         info.levels = labels if positive != labels[0] else labels[::-1]
         pos_value = unique[1] if info.levels[1] == labels[1] else unique[0]
         binary = np.where(np.isnan(nums), np.nan, (nums == pos_value).astype(float))
-        cats = np.array([None if np.isnan(v) else _label(v) for v in nums], dtype=object)
-        info.counts = _count(list(cats))
+        cats, info.counts = _labels_and_counts(nums, unique)
         return info, binary, cats
 
     sequential = bool(np.all(np.diff(unique) == 1))
@@ -195,19 +241,18 @@ def _numeric_family(info: ColumnInfo, nums: np.ndarray, mode: str, positive: str
     if mode == "ordinal" or (auto and all_integers and len(unique) <= MAX_ORDINAL_LEVELS and len(valid) >= 15):
         info.type = "ordinal"
         info.levels = [_label(u) for u in unique]
-        cats = np.array([None if np.isnan(v) else _label(v) for v in nums], dtype=object)
-        info.counts = _count(list(cats))
+        cats, info.counts = _labels_and_counts(nums, unique)
         return info, nums, cats
 
     info.type = "numeric"
     return info, nums, None
 
 
-def _categorical(info: ColumnInfo, texts: list[str | None], mode: str, filled: int, positive: str | None):
-    info.counts = _count(texts)
+def _categorical(info: ColumnInfo, texts: np.ndarray, counts: dict[str, int], mode: str, filled: int, positive: str | None):
+    info.counts = counts
     keys = sorted(info.counts, key=lambda k: -info.counts[k])
     info.n_unique = len(keys)
-    cats = np.array(texts, dtype=object)
+    cats = texts
     if len(keys) <= 1:
         info.type = "constant"
         return info, None, cats
@@ -217,7 +262,7 @@ def _categorical(info: ColumnInfo, texts: list[str | None], mode: str, filled: i
             info.type = "binary"
             pos = positive if positive in keys else next((k for k in keys if _YES.match(k)), keys[1])
             info.levels = [next(k for k in keys if k != pos), pos]
-            binary = np.array([np.nan if v is None else float(v == pos) for v in texts])
+            binary = np.where(pd.isna(texts), np.nan, (texts == pos).astype(float))
             return info, binary, cats
         if len(keys) / filled > 0.9 and len(keys) > 12:
             info.type = "id" if _ID_NAME.search(info.name) else "text"
@@ -229,6 +274,8 @@ def _categorical(info: ColumnInfo, texts: list[str | None], mode: str, filled: i
     info.type = "categorical"
     info.levels = keys                       # most frequent first: it becomes the reference level
     return info, None, cats
+
+
 
 
 def _label(value: float) -> str:

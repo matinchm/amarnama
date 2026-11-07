@@ -5,6 +5,7 @@
 Results are plain dicts (JSON-safe) so they can be cached and rendered by templates."""
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 
 from app.datasets.typing import ColumnInfo, TypedDataset
@@ -33,6 +34,13 @@ def _thin(values: np.ndarray, limit: int = MAX_SCATTER_POINTS) -> list[float]:
     return values[::step].round(6).tolist()
 
 
+def _ranks(ds: TypedDataset, name: str) -> np.ndarray:
+    key = ("rank", name)
+    if key not in ds.memo:
+        ds.memo[key] = stats.rankdata(ds.numeric[name])
+    return ds.memo[key]
+
+
 def correlation(ds: TypedDataset, a: ColumnInfo, b: ColumnInfo) -> dict:
     x, y = ds.numeric[a.name], ds.numeric[b.name]
     mask = ~np.isnan(x) & ~np.isnan(y)
@@ -40,7 +48,10 @@ def correlation(ds: TypedDataset, a: ColumnInfo, b: ColumnInfo) -> dict:
     if len(x) < 5 or np.std(x) == 0 or np.std(y) == 0:
         return _none("pair.noCorrData")
     r, p = stats.pearsonr(x, y)
-    rho = stats.spearmanr(x, y).statistic
+    if mask.all():               # Spearman = Pearson on ranks; with no gaps each column is ranked once, not once per pair
+        rho = np.corrcoef(_ranks(ds, a.name), _ranks(ds, b.name))[0, 1]
+    else:
+        rho = stats.spearmanr(x, y).statistic
     slope, intercept = np.polyfit(x, y, 1)
     return {
         "kind": "corr", "a": a.name, "b": b.name, "n": int(len(x)), "r": float(r), "p": float(p), "rho": float(rho),
@@ -102,9 +113,11 @@ def group_comparison(ds: TypedDataset, a: ColumnInfo, b: ColumnInfo) -> dict:
 
 
 def chi_square(ds: TypedDataset, a: ColumnInfo, b: ColumnInfo) -> dict:
-    la, lb = ds.categories[a.name], ds.categories[b.name]
-    mask = np.array([u is not None and v is not None for u, v in zip(la, lb, strict=True)])
-    table = np.array([[int(np.sum((la[mask] == r) & (lb[mask] == c))) for c in b.levels] for r in a.levels])
+    ia = pd.Categorical(ds.categories[a.name], categories=a.levels).codes      # -1 = missing
+    ib = pd.Categorical(ds.categories[b.name], categories=b.levels).codes
+    mask = (ia >= 0) & (ib >= 0)
+    cells = np.bincount(ia[mask].astype(np.int64) * len(b.levels) + ib[mask], minlength=len(a.levels) * len(b.levels))
+    table = cells.reshape(len(a.levels), len(b.levels))
     rows = [i for i in range(len(a.levels)) if table[i].sum() > 0]
     cols = [j for j in range(len(b.levels)) if table[:, j].sum() > 0]
     table = table[np.ix_(rows, cols)] if rows and cols else table

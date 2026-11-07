@@ -2,7 +2,6 @@
 
 import numpy as np
 from scipy import stats
-from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 VIF_LIMIT = 10
 MIN_ROWS_PER_PREDICTOR = 10
@@ -18,14 +17,15 @@ def vif(X: np.ndarray) -> list[float]:
     """VIF of each predictor column (X without intercept)."""
     if X.shape[1] < 2:
         return [1.0] * X.shape[1]
-    with_constant = np.column_stack([np.ones(len(X)), X])
-    values = []
-    for j in range(1, with_constant.shape[1]):
+    # 1 / (1 − R²) of each predictor on the others (with intercept) is the diagonal of the inverse correlation matrix:
+    # one p × p inversion instead of p regressions on all rows.
+    with np.errstate(all="ignore"):
+        corr = np.corrcoef(X, rowvar=False)
         try:
-            values.append(float(variance_inflation_factor(with_constant, j)))
-        except (np.linalg.LinAlgError, ZeroDivisionError):
-            values.append(float("inf"))
-    return values
+            values = np.diag(np.linalg.inv(corr))
+        except np.linalg.LinAlgError:
+            return [float("inf")] * X.shape[1]
+    return [float(v) if np.isfinite(v) and v > 0 else float("inf") for v in values]
 
 
 def ols_checks(*, n: int, k: int, max_vif: float, bp_p: float | None, resid: np.ndarray, rmse: float) -> list[dict]:

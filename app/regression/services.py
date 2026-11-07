@@ -10,11 +10,10 @@ from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.datasets.loader import dataset_ref, load_for
 from app.datasets.models import Dataset
-from app.regression.engine import fit_model
 from app.regression.models import SavedModel
 from app.regression.repository import SavedModelRepository
 from app.regression.spec import ModelSpec
-from app.regression.tasks import fit_model_task, model_cache_key
+from app.regression.tasks import fit_and_cache, fit_model_task, model_cache_key
 
 PENDING_TTL = 600
 
@@ -27,9 +26,7 @@ async def get_model(dataset: Dataset, spec: ModelSpec) -> tuple[str, dict | None
         return "ready", result
     if dataset.row_count <= settings.ASYNC_ROW_LIMIT:
         typed = await run_in_threadpool(load_for, dataset)
-        result = await run_in_threadpool(fit_model, typed, spec)
-        cache.set_json(key, result)
-        return "ready", result
+        return "ready", await run_in_threadpool(fit_and_cache, typed, spec)
     pending_key = f"{key}:pending"
     if cache.get_json(pending_key) is None:
         fit_model_task.delay(dataset_ref(dataset), spec.model_dump())

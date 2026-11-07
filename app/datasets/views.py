@@ -5,8 +5,9 @@ import urllib.parse
 
 from celery.result import AsyncResult
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.core import cache
 from app.core.celery_app import celery
@@ -65,10 +66,20 @@ async def delete(dataset: Dataset = Depends(get_dataset), session: AsyncSession 
     return RedirectResponse("/projects", status_code=303)
 
 
+EXCEL_MAX_ROWS = 1_048_575      # one sheet, below the header row
+
+
+def _data_file(frame) -> tuple[bytes, str, str]:
+    """Excel, or UTF-8 CSV when the data does not fit on one sheet. Slow for big data: runs in a thread."""
+    if len(frame) > EXCEL_MAX_ROWS:
+        return frame.to_csv(index=False).encode("utf-8-sig"), "csv", "text/csv; charset=utf-8"
+    buffer = io.BytesIO()
+    frame.to_excel(buffer, index=False, sheet_name="Data")
+    return buffer.getvalue(), "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
 @router.get("/download", name="download_data")
 async def download(ws: Workspace = Depends(get_workspace)):
-    buffer = io.BytesIO()
-    ws.data.frame.to_excel(buffer, index=False, sheet_name="Data")
-    filename = urllib.parse.quote(f"{ws.dataset.name}.xlsx")
-    return StreamingResponse(io.BytesIO(buffer.getvalue()), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
+    content, extension, media_type = await run_in_threadpool(_data_file, ws.data.frame)
+    filename = urllib.parse.quote(f"{ws.dataset.name}.{extension}")
+    return Response(content, media_type=media_type, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})

@@ -9,6 +9,7 @@ or {"error": message}. Messages are {"key", "params"} and are translated when re
 import logging
 
 import numpy as np
+import pandas as pd
 
 from app.datasets.typing import TypedDataset
 from app.regression.design import build_predictors, build_terms, complete_rows, dependent_columns
@@ -73,7 +74,8 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
 
     # outcome as numbers: category index for ordered/multinomial models
     if method in ("ologit", "mlogit"):
-        y_all = np.array([np.nan if v is None else float(outcome.levels.index(v)) for v in ds.categories[outcome.name]])
+        codes = pd.Categorical(ds.categories[outcome.name], categories=outcome.levels).codes
+        y_all = np.where(codes < 0, np.nan, codes.astype(float))
     else:
         y_all = ds.numeric[outcome.name]
     instruments = build_predictors(ds, instrument_columns, outcome)

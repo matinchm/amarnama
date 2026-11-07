@@ -1,6 +1,5 @@
 """Reading spreadsheets with pandas and turning them into clean, Parquet-safe frames."""
 
-import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -44,11 +43,12 @@ def _clean_column(series: pd.Series) -> pd.Series:
     values = series.dropna()
     if values.empty:
         return series.astype(object)
-    if values.map(lambda v: isinstance(v, pd.Timestamp | datetime.datetime)).all():
+    kind = pd.api.types.infer_dtype(values, skipna=True)
+    if kind in ("datetime", "datetime64"):
         return pd.to_datetime(series, errors="coerce")
-    if values.map(lambda v: isinstance(v, int | float) and not isinstance(v, bool)).all():
+    if kind in ("integer", "floating", "mixed-integer-float"):     # bools are "boolean": kept as text
         return pd.to_numeric(series, errors="coerce")
-    return series.map(lambda v: None if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).strip())
+    return series.astype(str).str.strip().astype(object).where(series.notna(), None)
 
 
 def clean_frame(frame: pd.DataFrame) -> pd.DataFrame:

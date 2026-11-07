@@ -2,6 +2,7 @@
 
 import math
 
+import pandas as pd
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -72,16 +73,26 @@ def _pair_chart(result: dict, a, b):
     return ""
 
 
+def _search(frame, query: str):
+    """First PREVIEW_ROWS rows containing `query` in any cell. Scans in chunks and stops once the page is full."""
+    if not query:
+        return frame.head(PREVIEW_ROWS)
+    found = []
+    for start in range(0, len(frame), 20_000):
+        chunk = frame.iloc[start:start + 20_000]
+        mask = chunk.astype(str).apply(lambda col: col.str.lower().str.contains(query, regex=False, na=False)).any(axis=1)
+        found.append(chunk[mask])
+        if sum(len(f) for f in found) >= PREVIEW_ROWS:
+            break
+    return pd.concat(found).head(PREVIEW_ROWS) if found else frame.head(0)
+
+
 @router.get("/data", name="data")
 async def data(request: Request, ws: Workspace = Depends(get_workspace)):
     if redirect := _needs_preparation(ws):
         return redirect
     query = request.query_params.get("q", "").strip().lower()
-    frame = ws.data.frame
-    if query:
-        mask = frame.astype(str).apply(lambda col: col.str.lower().str.contains(query, regex=False, na=False)).any(axis=1)
-        frame = frame[mask]
-    preview = frame.head(PREVIEW_ROWS)
+    preview = await run_in_threadpool(_search, ws.data.frame, query)
     rows = [[None if (isinstance(v, float) and math.isnan(v)) else v for v in row] for row in preview.itertuples(index=False)]
     context = workspace(ws, "data") | {"rows": rows, "columns": list(ws.data.frame.columns), "query": request.query_params.get("q", ""),
                                        "shown": len(rows), "total": ws.data.row_count}
