@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 import numpy as np
+import statsmodels.api as sm
 
 from app.datasets.typing import ColumnInfo
 from app.regression.spec import ModelSpec
@@ -55,6 +56,18 @@ def rows_from_arrays(ctx: Context, params, bse, stats, pvalues, ci, *, constant:
         rows.append(coefficient_row(name=predictor["name"], meta=predictor["meta"], b=params[i], se=bse[i], stat=stats[i],
                                     p=pvalues[i], lo=ci[i, 0], hi=ci[i, 1], sd_x=float(np.std(ctx.X[:, j], ddof=1)), sd_y=sd_y))
     return rows
+
+
+def scaled_design(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """[1, X] with every predictor column divided by its root-mean-square, and those divisors (1 for the intercept).
+
+    A squared term can be 15 orders of magnitude larger than the intercept column. Solvers that drop tiny singular
+    values (statsmodels' pinv) then silently zero the intercept and bend the other coefficients. Fit on the scaled
+    matrix, then map coefficients back with `params / scale`, standard errors with `bse / scale` and a covariance
+    with `cov / outer(scale, scale)`; t, z, p, R² and the likelihood do not change."""
+    scale = np.sqrt(np.mean(X**2, axis=0)) if len(X) else np.ones(X.shape[1])
+    scale = np.where(scale == 0, 1.0, scale)
+    return sm.add_constant(X / scale, has_constant="add"), np.concatenate([[1.0], scale])
 
 
 def thin(values, limit: int = 1500) -> list[float]:

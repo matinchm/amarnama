@@ -54,14 +54,16 @@ def model_summary(model: dict) -> Markup:
         text = t("sum.fe", y=y, groups=f["groups"], r2=fmt(f["r2"], 3))
     elif match_ == "iv":
         text = t("sum.iv", y=y, f=fmt(f["firstStageF"], 3))
-    elif match_ in ("lasso", "ridge"):
+    elif match_ in ("lasso", "ridge", "enet"):
         text = t("sum.penalized", method=method, selected=f["selected"], total=f["total"], **{"lambda": fmt(f["lambda"], 3)}, r2=fmt(f["r2"], 3))
-    elif match_ in ("logit", "probit"):
+    elif match_ in ("logit", "probit", "cloglog"):
         text = t("sum.binary", method=method, y=y, level=bdi(levels[1]), sig=_sig_word(f["pLR"]), acc=_pct(f["acc"] * 100), base=_pct(f["base"] * 100))
-    elif match_ in ("poisson", "negbin"):
+    elif model["family"] == "count":
         text = t("sum.count", method=method, y=y, sig=_sig_word(f["pLR"]), pseudo=fmt(f["pseudo"], 3))
-    elif match_ == "ologit":
-        text = t("sum.ordinal", y=y, sig=_sig_word(f["pLR"]), acc=_pct(f["acc"] * 100), base=_pct(f["base"] * 100))
+    elif model["family"] == "ordinal":
+        text = t("sum.ordinal", method=method, y=y, sig=_sig_word(f["pLR"]), acc=_pct(f["acc"] * 100), base=_pct(f["base"] * 100))
+    elif model["family"] == "linear":
+        text = t("sum.linear", method=method, y=y, r2=fmt(f.get("r2", 0), 3))
     else:
         text = t("sum.multinomial", y=y, ref=bdi(model.get("reference", "")), sig=_sig_word(f["pLR"]), acc=_pct(f["acc"] * 100), base=_pct(f["base"] * 100))
     return _m(text)
@@ -106,20 +108,31 @@ def key_stats(model: dict) -> list[dict]:
         strong = f["firstStageF"] >= 10
         return [{"label": "R²", "value": fmt(f["r2"], 3)},
                 {"label": t("stat.firstStageF"), "value": fmt(f["firstStageF"], 3), "hint": t("stat.strongInstruments" if strong else "stat.weakInstruments")}, n]
-    if method in ("lasso", "ridge"):
+    if method in ("lasso", "ridge", "enet"):
         return [{"label": "λ", "value": fmt(f["lambda"], 3)}, {"label": t("stat.cvError"), "value": fmt(f["cvMse"], 3)},
                 {"label": t("stat.selected"), "value": f"{f['selected']}/{f['total']}"}]
-    if method in ("logit", "probit"):
+    if method in ("logit", "probit", "cloglog"):
         auc_hint = t("stat.aucGood") if f["auc"] > 0.8 else t("stat.aucOk") if f["auc"] > 0.7 else t("stat.aucWeak")
         return [{"label": t("stat.pseudoR2"), "value": fmt(f["pseudo"], 3), "hint": f"p = {fmt_p(f['pLR'])}"},
                 {"label": "AUC", "value": fmt(f["auc"], 3), "hint": auc_hint},
                 {"label": t("stat.n"), "value": f"{model['n']:,}", "hint": t("stat.events", count=f["events"])}]
+    if model["family"] == "linear":
+        stats_ = [{"label": t("stat.pseudoR2" if method in ("gausslog", "gamma", "invgauss") else "R²"), "value": fmt(f.get("r2", 0), 3)}]
+        if "groups" in f:
+            stats_.append({"label": t("stat.entities"), "value": str(f["groups"])})
+        if "rho" in f:
+            stats_.append({"label": "ρ", "value": fmt(f["rho"], 3), "hint": t("stat.rhoHint")})
+        if "sigma" in f:
+            stats_.append({"label": "σ", "value": fmt(f["sigma"], 3), "hint": t("stat.censored", share=_pct(f["censored"] * 100))})
+        return stats_ + [n]
     if method == "poisson":
         return [{"label": t("stat.pseudoR2"), "value": fmt(f["pseudo"], 3), "hint": f"p = {fmt_p(f['pLR'])}"},
                 {"label": t("stat.dispersion"), "value": fmt(f["dispersion"], 3), "hint": t("stat.overdispersed" if f["dispersion"] > 1.5 else "stat.dispersionOk")}, n]
-    if method == "negbin":
+    if method in ("negbin", "zinb", "genpoisson"):
         return [{"label": t("stat.pseudoR2"), "value": fmt(f["pseudo"], 3), "hint": f"p = {fmt_p(f['pLR'])}"},
                 {"label": "α", "value": fmt(f["alpha"], 3), "hint": t("stat.alphaHint")}, n]
+    if model["family"] == "count":
+        return [{"label": t("stat.pseudoR2"), "value": fmt(f["pseudo"], 3), "hint": f"p = {fmt_p(f['pLR'])}"}, n]
     return [{"label": t("stat.pseudoR2"), "value": fmt(f["pseudo"], 3), "hint": f"p = {fmt_p(f['pLR'])}"},
             {"label": t("stat.accuracy"), "value": _pct(f["acc"] * 100), "hint": t("stat.baseline", value=_pct(f["base"] * 100))}, n]
 
@@ -179,7 +192,9 @@ def interpret_row(row: dict, model: dict) -> Markup:
         text = _term(row) if row["meta"]["kind"] == "term" else t(
             "int.probit", x=bdi(row["meta"]["source"]), y=bdi(model["y"]["name"]), level=bdi(model["y"]["levels"][1]),
             points=fmt(abs(row.get("effect", 0)) * 100, 3), dir=_dir(row.get("effect", 0) > 0, "word.increases", "word.decreases"))
-    elif method in ("poisson", "negbin"):
+    elif method in ("cloglog", "oprobit", "fraclogit", "beta"):
+        text = _term(row)
+    elif model["family"] == "count":
         text = _ratio(row, model, "int.count")
     elif method == "ologit":
         text = _ratio(row, model, "int.ordinal")

@@ -1,0 +1,82 @@
+{# Tests tab: choose the variables once, then run any test (or all of them) and read what the result means for the model. #}
+{% from "macros.html" import alert, empty with context %}
+{% set base = "/d/" ~ dataset.id ~ "/tests" %}
+<div class="tests-layout">
+<div class="tests-main stack">
+<form class="card stack" id="tests-form" hx-get="{{ base }}" hx-trigger="change[!target.matches('[data-filter]')]" hx-target="#tests-area" hx-swap="innerHTML" hx-push-url="true">
+  <div class="card-header"><div><h2 class="card-title">{{ t("tst.title") }}</h2><p class="card-description">{{ t("tst.intro") }}</p></div></div>
+  <label class="field"><span class="label">{{ t("tst.outcome") }}</span>
+    <select class="select" name="y">
+      <option value="">{{ t("reg.none") }}</option>
+      {% for c in usable %}<option value="{{ c.name }}" {% if spec.y == c.name %}selected{% endif %}>{{ c.name }} · {{ t("type." ~ c.type) }}</option>{% endfor %}
+    </select></label>
+  <div class="field">
+    <div class="row between">
+      <span class="label flush">{{ t("tst.predictors") }}</span>
+      <span class="row tight">
+        <button class="btn btn-ghost btn-sm" type="button" data-action="select-all-predictors">{{ t("tst.all") }}</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="clear-predictors">{{ t("reg.clear") }}</button>
+      </span>
+    </div>
+    {% if predictors|length > 8 %}<input class="input input-sm" type="search" data-filter=".predictor-chip" placeholder="{{ t('reg.searchPredictors') }}" aria-label="{{ t('reg.searchPredictors') }}">{% endif %}
+    <div class="chips">
+      {% for c in predictors %}<label class="chip predictor-chip"><input type="checkbox" name="x" value="{{ c.name }}" {% if c.name in spec.x %}checked{% endif %}><bdi>{{ c.name }}</bdi></label>{% endfor %}
+    </div></div>
+  <details class="disclosure" {% if spec.entity or spec.endog or spec.inst or var %}open{% endif %}>
+    <summary>{{ t("tst.moreSetup") }}</summary>
+    <div class="disclosure-body stack">
+      <label class="field"><span class="label">{{ t("tst.seriesVar") }}</span>
+        <select class="select select-sm" name="v">
+          <option value="">{{ t("tst.sameAsOutcome") }}</option>
+          {% for c in numeric_columns %}<option value="{{ c.name }}" {% if var == c.name %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select><span class="muted small">{{ t("tst.seriesHelp") }}</span></label>
+      <label class="field"><span class="label">{{ t("opt.entity") }}</span>
+        <select class="select select-sm" name="entity">
+          <option value="">{{ t("reg.none") }}</option>
+          {% for c in group_columns %}<option value="{{ c.name }}" {% if spec.entity == c.name %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select><span class="muted small">{{ t("tst.entityHelp") }}</span></label>
+      <div class="field"><span class="label">{{ t("opt.endogenous") }}</span>
+        <div class="chips">{% for name in spec.x %}<label class="chip"><input type="checkbox" name="endog" value="{{ name }}" {% if name in spec.endog %}checked{% endif %}><bdi>{{ name }}</bdi></label>{% endfor %}
+        {% if not spec.x %}<span class="muted small">{{ t("tst.pickXFirst") }}</span>{% endif %}</div></div>
+      <div class="field"><span class="label">{{ t("opt.instruments") }}</span>
+        <div class="chips">{% for c in predictors if c.name not in spec.x %}<label class="chip"><input type="checkbox" name="inst" value="{{ c.name }}" {% if c.name in spec.inst %}checked{% endif %}><bdi>{{ c.name }}</bdi></label>{% endfor %}</div></div>
+    </div>
+  </details>
+  <div class="row between">
+    <span class="muted small">{% if ran_all %}{{ t("tst.ranAll", seconds=seconds) }}{% else %}{{ t("tst.runHint") }}{% endif %}</span>
+    <button class="btn btn-primary btn-sm" type="button" hx-get="{{ base }}/run-all?{{ query }}" hx-target="#tests-area" hx-swap="innerHTML" hx-push-url="false" hx-indicator="#tests-area">{{ t("tst.runAll") }}</button>
+  </div>
+</form>
+
+
+{% for g in groups %}
+<section class="card stack" id="group-{{ g }}" data-test-group="{{ g }}">
+  <div class="card-header"><div><h2 class="card-title"><span class="code-badge">{{ loop.index }}</span> {{ t("tst.group." ~ g) }}</h2><p class="card-description">{{ t("tst.group." ~ g ~ ".help") }}</p></div></div>
+  <div class="stack">
+    {% for card in cards if card.group == g %}{% include "partials/test_card.html" %}{% endfor %}
+  </div>
+</section>
+{% endfor %}
+</div>
+<aside class="test-nav-panel" aria-label="{{ t('tst.navTitle') }}">
+  <div class="test-nav-head">
+    <span class="test-nav-heading">{{ t("tst.navTitle") }}<span class="muted"> · {{ cards|length }}</span></span>
+    <input class="input input-sm" type="search" data-test-search placeholder="{{ t('tst.searchTests') }}" aria-label="{{ t('tst.searchTests') }}">
+  </div>
+  <div class="test-nav-scroll">
+    {% for g in groups %}
+    <div class="test-nav-group" data-nav-group="{{ g }}">
+      <a class="test-nav-title" href="#group-{{ g }}">{{ t("tst.group." ~ g) }}</a>
+      <ul class="test-nav-list">
+        {% for card in cards if card.group == g %}
+        <li class="test-nav-link" data-search="{{ (t('tst.' ~ card.id ~ '.name') ~ ' ' ~ t('tst.' ~ card.id ~ '.stat') ~ ' ' ~ t('tst.' ~ card.id ~ '.what') ~ ' ' ~ card.id)|lower }}">
+          <a href="#test-{{ card.id }}"><span class="code-badge" dir="ltr">{{ t("tst." ~ card.id ~ ".stat") }}</span><span class="test-nav-name">{{ t("tst." ~ card.id ~ ".name") }}</span>{% if card.result and card.result.status == "ok" %}<span class="nav-dot {{ 'nav-dot-problem' if card.result.problem else 'nav-dot-ok' }}" aria-hidden="true"></span>{% endif %}</a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+    <p class="muted small" data-test-empty hidden>{{ t("tst.noMatch") }}</p>
+  </div>
+</aside>
+</div>

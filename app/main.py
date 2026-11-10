@@ -21,6 +21,7 @@ from app.core.i18n import DEFAULT_LANGUAGE, LANGUAGES, current_language
 from app.core.security import current_user, verify_csrf
 from app.core.templates import render
 from app.datasets.views import router as datasets_router
+from app.hypothesis.views import router as tests_router
 from app.exports.views import router as exports_router
 from app.projects.views import router as projects_router
 from app.regression.views import router as regression_router
@@ -69,7 +70,7 @@ async def language_middleware(request: Request, call_next):
         current_language.reset(token)
 
 
-for router in (projects_router, workspace_router, datasets_router, regression_router, exports_router):
+for router in (projects_router, workspace_router, datasets_router, tests_router, regression_router, exports_router):
     app.include_router(router)
 
 if settings.AUTH_ENABLED:

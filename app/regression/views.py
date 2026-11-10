@@ -17,9 +17,10 @@ from app.core.security import verify_csrf
 from app.core.templates import render
 from app.datasets.dependencies import Workspace, get_workspace
 from app.datasets.typing import TypedDataset
-from app.regression import presenter, services
+from app.regression import advisor, presenter, services
 from app.regression.engine import resolve_method
-from app.regression.methods import AUTO_RUN_METHODS, CLUSTER_METHODS, METHODS, ROBUST_METHODS, default_method, methods_for
+from app.regression.methods import (AUTO_RUN_METHODS, CLUSTER_METHODS, ENTITY_METHODS, GROUP_ORDER, IV_METHODS, LOG_METHODS, METHODS, PLANNED,
+                                    ROBUST_METHODS, default_method)
 from app.regression.spec import TAUS, ModelSpec
 
 router = APIRouter(prefix="/d/{dataset_id}/regression", tags=["regression"])
@@ -51,10 +52,23 @@ def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
     predictors = sorted((c for c in usable if c.name != outcome.name), key=lambda c: c.name not in informative)
     selected = [data.column(n) for n in spec.x if data.column(n)]
     group_columns = [c for c in data.columns if c.name != outcome.name and c.type not in ("empty", "constant")]
-    recommended = default_method(outcome)
+    recommended = advisor.recommend(data, outcome, spec) if spec.y else []
+    recommended_ids = {r["id"] for r in recommended}
+    for item in recommended:
+        item["label"] = presenter.method_label(item["id"])
+        item["text"] = t(item["reason"]["key"], **item["reason"]["params"])
+    method_groups = []
+    for group in GROUP_ORDER:
+        entries = [{"id": m.id, "label": presenter.method_label(m.id), "natural": m.applies(data, outcome)}
+                   for m in METHODS.values() if m.group == group and m.id not in recommended_ids]
+        if group == "timeseries":
+            entries = [{"id": p, "label": presenter.method_label(p), "natural": True, "planned": True} for p in PLANNED]
+        if entries:
+            method_groups.append({"id": group, "methods": entries})
     return {
         "outcome": outcome, "method": method, "usable": usable, "predictors": predictors, "informative": informative,
-        "methods": [{"id": m.id, "label": presenter.method_label(m.id) + (f" ★ {t('reg.recommended')}" if m.id == recommended else "")} for m in methods_for(data, outcome)],
+        "recommended": recommended, "method_groups": method_groups, "natural_method": METHODS[method].applies(data, outcome),
+        "entity_method": method in ENTITY_METHODS, "iv_method": method in IV_METHODS, "log_allowed": method in LOG_METHODS,
         "rationale": presenter.method_rationale(method, outcome),
         "family": METHODS[method].family, "lpm": method == "ols" and outcome.type == "binary",
         "robust_allowed": method in ROBUST_METHODS, "cluster_allowed": method in CLUSTER_METHODS,

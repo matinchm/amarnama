@@ -1,23 +1,45 @@
-"""Registry of regression methods: which outcomes each fits and how it is reported.
+"""Registry of regression methods: which outcomes each fits naturally, how it is reported and how it is grouped.
 
 family: linear | binary | count | ordinal | multinomial | penalized  (decides the report layout)
-Display names are in the dictionaries as `method.<id>`.
+group:  where the method appears in the list (linear, robust, glm, limited, panel, iv, count, binary, ordinal, categorical, penalized, timeseries)
+Display names are in the dictionaries as `method.<id>`. The list covers the estimation commands of Stata; methods in
+PLANNED are shown but cannot be run yet (they need a different kind of data structure, such as a time index).
 """
 
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 
 from app.datasets.typing import ColumnInfo, TypedDataset
 
 
+def _values(ds: TypedDataset, col: ColumnInfo) -> np.ndarray:
+    values = ds.numeric[col.name]
+    return values[~np.isnan(values)]
+
+
 def is_count_like(ds: TypedDataset, col: ColumnInfo) -> bool:
     if not col.is_numeric:
         return False
-    values = ds.numeric[col.name]
-    values = values[~np.isnan(values)]
+    values = _values(ds, col)
     return bool(len(values)) and bool(np.all(values >= 0)) and bool(np.all(np.mod(values, 1) == 0))
+
+
+def is_positive(ds: TypedDataset, col: ColumnInfo) -> bool:
+    if col.type != "numeric":
+        return False
+    values = _values(ds, col)
+    return bool(len(values)) and bool(np.all(values > 0))
+
+
+def is_proportion(ds: TypedDataset, col: ColumnInfo, *, strict: bool = False) -> bool:
+    if col.type != "numeric":
+        return False
+    values = _values(ds, col)
+    if not len(values):
+        return False
+    return bool(np.all((values > 0) & (values < 1))) if strict else bool(np.all((values >= 0) & (values <= 1)))
 
 
 @dataclass(frozen=True)
@@ -25,38 +47,83 @@ class Method:
     id: str
     family: str
     applies: Callable[[TypedDataset, ColumnInfo], bool]
+    group: str
+    needs: str = ""                 # "", "entity" or "instruments": what the model form must ask for
 
 
 def _numeric(ds: TypedDataset, col: ColumnInfo) -> bool:
     return col.is_numeric
 
 
+def _binary(ds: TypedDataset, col: ColumnInfo) -> bool:
+    return col.type == "binary"
+
+
 METHODS: dict[str, Method] = {m.id: m for m in [
-    Method("ols", "linear", lambda ds, y: y.is_numeric or y.type == "binary"),   # binary Y = linear probability model
-    Method("quantile", "linear", _numeric),
-    Method("fe", "linear", _numeric),
-    Method("iv", "linear", _numeric),
-    Method("lasso", "penalized", _numeric),
-    Method("ridge", "penalized", _numeric),
-    Method("poisson", "count", is_count_like),
-    Method("negbin", "count", is_count_like),
-    Method("logit", "binary", lambda ds, y: y.type == "binary"),
-    Method("probit", "binary", lambda ds, y: y.type == "binary"),
-    Method("ologit", "ordinal", lambda ds, y: y.type == "ordinal"),
-    Method("mlogit", "multinomial", lambda ds, y: y.type == "categorical"),
+    # linear
+    Method("ols", "linear", lambda ds, y: y.is_numeric or y.type == "binary", "linear"),   # binary Y = linear probability model
+    Method("wls", "linear", _numeric, "linear"),
+    Method("olshac", "linear", _numeric, "linear"),
+    Method("glsar", "linear", _numeric, "linear"),
+    Method("quantile", "linear", _numeric, "robust"),
+    Method("rlm", "linear", _numeric, "robust"),
+    # generalized linear models and limited outcomes
+    Method("gausslog", "linear", is_positive, "glm"),
+    Method("gamma", "linear", is_positive, "glm"),
+    Method("invgauss", "linear", is_positive, "glm"),
+    Method("fraclogit", "linear", lambda ds, y: is_proportion(ds, y), "limited"),
+    Method("beta", "linear", lambda ds, y: is_proportion(ds, y, strict=True), "limited"),
+    Method("tobit", "linear", _numeric, "limited"),
+    # panel and instrumental variables
+    Method("fe", "linear", _numeric, "panel", "entity"),
+    Method("re", "linear", _numeric, "panel", "entity"),
+    Method("be", "linear", _numeric, "panel", "entity"),
+    Method("fd", "linear", _numeric, "panel", "entity"),
+    Method("iv", "linear", _numeric, "iv", "instruments"),
+    Method("liml", "linear", _numeric, "iv", "instruments"),
+    Method("gmm", "linear", _numeric, "iv", "instruments"),
+    # penalized
+    Method("lasso", "penalized", _numeric, "penalized"),
+    Method("ridge", "penalized", _numeric, "penalized"),
+    Method("enet", "penalized", _numeric, "penalized"),
+    # counts
+    Method("poisson", "count", is_count_like, "count"),
+    Method("negbin", "count", is_count_like, "count"),
+    Method("genpoisson", "count", is_count_like, "count"),
+    Method("zip", "count", is_count_like, "count"),
+    Method("zinb", "count", is_count_like, "count"),
+    # binary, ordinal, categorical
+    Method("logit", "binary", _binary, "binary"),
+    Method("probit", "binary", _binary, "binary"),
+    Method("cloglog", "binary", _binary, "binary"),
+    Method("ologit", "ordinal", lambda ds, y: y.type == "ordinal", "ordinal"),
+    Method("oprobit", "ordinal", lambda ds, y: y.type == "ordinal", "ordinal"),
+    Method("mlogit", "multinomial", lambda ds, y: y.type == "categorical", "categorical"),
 ]}
+
+GROUP_ORDER = ("linear", "robust", "glm", "limited", "panel", "iv", "penalized", "count", "binary", "ordinal", "categorical", "timeseries")
+
+# Stata estimation commands that need data structures this app does not model yet (time index, several equations,
+# selection, survival). They are listed so the catalogue is complete; choosing one explains what is missing.
+PLANNED = ("arima", "var", "vecm", "sureg", "heckman", "truncreg", "intreg", "mprobit", "cox", "streg", "xtabond", "xtlogit", "xtpoisson", "nl", "mixed")
 
 # Everyday methods estimate as soon as the selection changes; the rest wait for "Estimate model".
 AUTO_RUN_METHODS = frozenset({"ols", "logit", "probit"})
-ROBUST_METHODS = frozenset({"ols", "iv", "logit", "probit", "poisson", "negbin"})
+ROBUST_METHODS = frozenset({"ols", "iv", "liml", "gmm", "logit", "probit", "cloglog", "poisson", "negbin", "gausslog", "gamma", "invgauss", "fraclogit"})
 CLUSTER_METHODS = frozenset({"ols"})
+ENTITY_METHODS = frozenset({"fe", "re", "be", "fd"})
+IV_METHODS = frozenset({"iv", "liml", "gmm"})
+# the outcome can be log-transformed for these (a log link or a bounded outcome already handles scale)
+LOG_METHODS = frozenset({"ols", "wls", "olshac", "glsar", "quantile", "rlm", "fe", "re", "be", "fd", "iv", "liml", "gmm", "lasso", "ridge", "enet"})
+T_METHODS = frozenset({"ols", "fe", "iv", "wls", "olshac", "glsar", "re", "be", "fd", "liml"})
 
 
 def uses_t_statistic(method: str) -> bool:
-    return method in ("ols", "fe", "iv")
+    return method in T_METHODS
 
 
 def methods_for(ds: TypedDataset, outcome: ColumnInfo) -> list[Method]:
+    """Methods that fit this outcome naturally."""
     return [m for m in METHODS.values() if m.applies(ds, outcome)]
 
 

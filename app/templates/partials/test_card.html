@@ -1,0 +1,68 @@
+{# One test as a technical record: hypotheses, statistic, null distribution and decision rule; when run, a result table, the decision and what to do. #}
+{% from "macros_ws.html" import model_query with context %}
+{% if card %}
+{% set base = "/d/" ~ dataset.id %}
+{% set r = card.result %}
+{% set formula, dist, rule = card["spec"] %}
+<article class="test-card" id="test-{{ card.id }}" data-search="{{ (t('tst.' ~ card.id ~ '.name') ~ ' ' ~ t('tst.' ~ card.id ~ '.stat') ~ ' ' ~ t('tst.' ~ card.id ~ '.what') ~ ' ' ~ card.id)|lower }}">
+  <header class="test-head">
+    <div class="test-title">
+      <span class="code-badge" dir="ltr">{{ t("tst." ~ card.id ~ ".stat") }}</span>
+      <b>{{ t("tst." ~ card.id ~ ".name") }}</b>
+    </div>
+    {% if card.missing %}
+    <span class="muted small">{{ t(card.missing) }}</span>
+    {% else %}
+    <button class="btn btn-outline btn-sm" type="button" hx-get="{{ base }}/tests/run?test={{ card.id }}&{{ query }}" hx-target="#test-{{ card.id }}" hx-swap="outerHTML" hx-push-url="false">{{ t("tst.rerun" if r else "tst.run") }}</button>
+    {% endif %}
+  </header>
+  <p class="muted small test-what">{{ t("tst." ~ card.id ~ ".what") }}</p>
+
+  <dl class="spec">
+    <dt>{{ t("tst.h0") }}</dt><dd>{{ t("tst." ~ card.id ~ ".h0") }}</dd>
+    <dt>{{ t("tst.h1") }}</dt><dd>{{ t("tst." ~ card.id ~ ".h1") }}</dd>
+    <dt>{{ t("tst.formula") }}</dt><dd><code class="formula" dir="ltr">{{ formula }}</code></dd>
+    <dt>{{ t("tst.dist") }}</dt><dd><code class="formula" dir="ltr">{{ dist }}</code></dd>
+    <dt>{{ t("tst.rule") }}</dt><dd><code class="formula" dir="ltr">{{ rule }}</code></dd>
+  </dl>
+
+  {% if r %}
+  <div class="test-result">
+    {% if r.status == "unavailable" %}
+      <p class="test-note">{{ t(r.reason.key, **r.reason.params) }}</p>
+    {% elif r.status == "failed" %}
+      <p class="test-note warn">{{ t("tst.failed") }}</p>
+    {% else %}
+      {% set sig = (r.p is not none and r.p < 0.05) %}
+      <table class="table result-table" dir="ltr">
+        <tbody>
+          <tr><th>{{ t("tst.statistic") }}</th><td class="mono">{{ t("tst." ~ card.id ~ ".stat") }} = {{ r.stat|fmt(5) }}</td></tr>
+          {% if r.p is not none %}<tr><th>p-value</th><td class="mono">{{ r.p|fmt_p }}{% if r.p >= 0.001 %}  ({{ r.p|fmt(4) }}){% endif %}</td></tr>{% endif %}
+          {% for label, value in r.details %}
+          <tr><th>{{ t(label) if label.startswith("tst.") else label }}</th><td class="mono">{{ (value|fmt(5)) if value is number else value }}</td></tr>
+          {% endfor %}
+          {% if r.n %}<tr><th>{{ t("tst.sample") }}</th><td class="mono">{{ r.n|count }}</td></tr>{% endif %}
+          <tr><th>{{ t("tst.decision") }}</th><td>
+            {% if r.p is not none %}<span class="badge badge-{{ 'warning' if sig else 'secondary' }}">{{ t("tst.reject" if sig else "tst.fail") }}</span>
+            {% else %}<span class="badge badge-{{ 'warning' if r.problem else 'secondary' }}">{{ t("tst.flagged" if r.problem else "tst.notFlagged") }}</span>{% endif %}
+          </td></tr>
+          <tr><th>{{ t("tst.time") }}</th><td class="mono">{{ r.seconds }} s</td></tr>
+        </tbody>
+      </table>
+      <div class="verdict {{ 'verdict-problem' if r.problem else 'verdict-ok' }}">
+        <span class="verdict-label">{{ t("tst.interpretation") }}</span>
+        <p>{{ t("tst." ~ card.id ~ (".problem" if r.problem else ".ok")) }}</p>
+      </div>
+      {% if r.suggest %}
+      <div class="row wrap">
+        <span class="muted small">{{ t("tst.consider") }}</span>
+        {% for s in r.suggest %}{% set parts = s.split(":") %}
+        <a class="btn {{ 'btn-outline' if r.problem else 'btn-ghost' }} btn-sm" href="{{ base }}/regression?{{ model_query(spec.y, spec.x, parts[0]) }}{% if parts|length > 1 %}&{{ parts[1] }}=1{% endif %}">{{ t("tst.useRobust") if parts|length > 1 else t("method." ~ parts[0]) }}</a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</article>
+{% endif %}

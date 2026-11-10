@@ -17,7 +17,7 @@
       </div>
     </div>
     <nav class="tabs" aria-label="{{ t('nav.tabs') }}">
-      {% for name in ("overview", "pair", "regression", "data") %}
+      {% for name in ("overview", "pair", "tests", "regression", "data") %}
       <a class="tab" href="/d/{{ dataset.id }}/{{ name }}" data-nav {% if tab == name %}aria-current="page"{% endif %}>{{ t("tab." ~ name) }}</a>
       {% endfor %}
     </nav>

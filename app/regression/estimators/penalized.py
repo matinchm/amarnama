@@ -1,7 +1,7 @@
 """Lasso and ridge with a 5-fold cross-validated penalty (scikit-learn). No standard errors by design."""
 
 import numpy as np
-from sklearn.linear_model import LassoCV, RidgeCV
+from sklearn.linear_model import ElasticNetCV, LassoCV, RidgeCV
 from sklearn.preprocessing import StandardScaler
 
 from app.regression.diagnostics import message
@@ -16,6 +16,9 @@ def fit_penalized(ctx: Context, kind: str) -> dict:
     if kind == "lasso":
         model = LassoCV(cv=FOLDS, random_state=0, alphas=60, max_iter=20000).fit(Z, ctx.y)   # alphas=int: size of the penalty grid
         cv_mse = float(np.min(model.mse_path_.mean(axis=1)))
+    elif kind == "enet":
+        model = ElasticNetCV(l1_ratio=[0.2, 0.5, 0.8], cv=FOLDS, random_state=0, alphas=60, max_iter=20000).fit(Z, ctx.y)
+        cv_mse = float(np.min(model.mse_path_.mean(axis=-1)))
     else:
         model = RidgeCV(alphas=np.logspace(-3, 3, 50), cv=FOLDS, scoring="neg_mean_squared_error").fit(Z, ctx.y)
         cv_mse = float(-model.best_score_)

@@ -16,7 +16,7 @@ except ImportError:                           # pragma: no cover
         pass
 
 from app.regression.diagnostics import MIN_ROWS_PER_PREDICTOR, VIF_LIMIT, joint_tests, message, vif
-from app.regression.estimators.common import Context, coefficient_row, information, rows_from_arrays
+from app.regression.estimators.common import Context, coefficient_row, information, rows_from_arrays, scaled_design
 
 Z95 = stats.norm.ppf(0.975)
 
@@ -48,7 +48,7 @@ def _likelihood_fit(result, parameters: int, n: int) -> dict:
 
 def fit_glm(ctx: Context, family: str) -> dict:
     """logit / probit / poisson / negbin."""
-    X = sm.add_constant(ctx.X, has_constant="add")
+    X, scale = scaled_design(ctx.X)             # well-conditioned (a squared term can dwarf the intercept); mapped back below
     binary = family in ("logit", "probit")
     events = float(ctx.y.sum()) if binary else 0.0
     if binary and (events < 5 or ctx.n - events < 5):
@@ -62,7 +62,8 @@ def fit_glm(ctx: Context, family: str) -> dict:
         return {"error": message("warn.separation")}
 
     k = X.shape[1]
-    params, bse = np.asarray(result.params)[:k], np.asarray(result.bse)[:k]
+    params, bse = np.asarray(result.params)[:k] / scale, np.asarray(result.bse)[:k] / scale
+    cov = np.asarray(result.cov_params())[:k, :k] / np.outer(scale, scale)
     z = params / bse
     pvalues = 2 * stats.norm.sf(np.abs(z))
     ci = np.column_stack([params - Z95 * bse, params + Z95 * bse])
@@ -76,7 +77,7 @@ def fit_glm(ctx: Context, family: str) -> dict:
     fit = _likelihood_fit(result, parameters, ctx.n)
     output = {"rows": rows, "se_type": "robust" if ctx.spec.robust else "classic", "robust": ctx.spec.robust,
               "ratio_label": "OR" if family == "logit" else None if binary else "IRR", "fit": fit,
-              "joint_tests": joint_tests(ctx.predictors, ctx.column_types, params, np.asarray(result.cov_params())[:k, :k], 1, None)}
+              "joint_tests": joint_tests(ctx.predictors, ctx.column_types, params, cov, 1, None)}
 
     mu = np.asarray(result.predict())
     if binary:
@@ -85,7 +86,7 @@ def fit_glm(ctx: Context, family: str) -> dict:
         per_variable = MIN_ROWS_PER_PREDICTOR * (k - 1)
         if events < per_variable or ctx.n - events < per_variable:
             ctx.warnings.append(message("warn.fewEvents"))
-        effects = np.asarray(result.get_margeff(at="overall", method="dydx").margeff)
+        effects = np.asarray(result.get_margeff(at="overall", method="dydx").margeff) / scale[1:]     # per unit of the original variable
         for row, effect in zip((r for r in rows if r["meta"]), effects, strict=False):
             row["effect"] = float(effect)
         fpr, tpr, _ = roc_curve(ctx.y, mu)
@@ -106,16 +107,17 @@ def fit_glm(ctx: Context, family: str) -> dict:
     return output
 
 
-def fit_ordered(ctx: Context, level_count: int) -> dict:
-    model = OrderedModel(ctx.y.astype(int), ctx.X, distr="logit")
+def fit_ordered(ctx: Context, level_count: int, distr: str = "logit") -> dict:
+    model = OrderedModel(ctx.y.astype(int), ctx.X, distr=distr)
     result = _fit(model, ctx, method="bfgs", maxiter=1000)
     p = ctx.X.shape[1]
     params, bse = np.asarray(result.params)[:p], np.asarray(result.bse)[:p]
     z = params / bse
     ci = np.column_stack([params - Z95 * bse, params + Z95 * bse])
     rows = rows_from_arrays(ctx, params, bse, z, 2 * stats.norm.sf(np.abs(z)), ci, constant=False)
-    for row in rows:
-        row.update(ratio=float(np.exp(row["b"])), ratioLo=float(np.exp(row["lo"])), ratioHi=float(np.exp(row["hi"])))
+    if distr == "logit":
+        for row in rows:
+            row.update(ratio=float(np.exp(row["b"])), ratioLo=float(np.exp(row["lo"])), ratioHi=float(np.exp(row["hi"])))
     _attach_vif(rows, ctx.X, ctx.warnings)
     ctx.warnings.append(message("warn.proportionalOdds"))
 
@@ -126,15 +128,15 @@ def fit_ordered(ctx: Context, level_count: int) -> dict:
     probabilities = np.asarray(result.predict())
     accuracy = float(np.mean(probabilities.argmax(axis=1) == ctx.y.astype(int)))
     cutpoints = np.asarray(model.transform_threshold_params(result.params))[1:-1].tolist()
-    return {"rows": rows, "se_type": "classic", "ratio_label": "OR", "cutpoints": cutpoints,
+    return {"rows": rows, "se_type": "classic", "ratio_label": "OR" if distr == "logit" else None, "cutpoints": cutpoints,
             "fit": {"lr": lr, "df1": p, "pLR": float(stats.chi2.sf(lr, p)), "pseudo": 1 - llf / null,
                     "acc": accuracy, "base": float(counts.max() / ctx.n), **information(llf, p + level_count - 1, ctx.n)}}
 
 
 def fit_multinomial(ctx: Context, levels: list[str]) -> dict:
-    X = sm.add_constant(ctx.X, has_constant="add")
+    X, scale = scaled_design(ctx.X)
     result = _fit(sm.MNLogit(ctx.y.astype(int), X), ctx, maxiter=300)
-    params, bse = np.asarray(result.params), np.asarray(result.bse)          # k × (J − 1)
+    params, bse = np.asarray(result.params) / scale[:, None], np.asarray(result.bse) / scale[:, None]          # k × (J − 1)
     rows = []
     for j in range(params.shape[1]):
         group = levels[j + 1]

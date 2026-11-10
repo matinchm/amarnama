@@ -69,3 +69,48 @@ def test_joint_test_for_categorical_predictor(data):
 
 def test_no_predictors_is_an_error(data):
     assert fit_model(data, ModelSpec(y="income_million", x=[]))["error"]["key"] == "err.noPredictors"
+
+
+def test_squared_term_on_large_numbers_keeps_the_intercept():
+    """Advertising spend in the tens of millions makes x² about 10^15 times the intercept column.
+    The fit must still match ordinary least squares computed on well-scaled columns."""
+    import pandas as pd
+
+    from app.datasets.typing import type_dataset
+
+    rng = np.random.default_rng(3)
+    x = np.geomspace(1.5e5, 5.6e7, 22)
+    y = 1.7e7 + 52.8 * x + 2.2e-7 * x**2 + rng.normal(0, 2e7, 22)
+    ds = type_dataset(pd.DataFrame({"spend": x, "value_added": y}), dataset_id="big", version=1, name="big", is_sample=False, overrides={})
+    model = fit_model(ds, ModelSpec(y="value_added", x=["spend"], sq=["spend"]))
+
+    scaled = np.column_stack([np.ones(22), x / 1e6, (x / 1e6) ** 2])
+    expected = np.linalg.lstsq(scaled, y, rcond=None)[0] / np.array([1, 1e6, 1e12])      # back to original units
+    got = [row["b"] for row in model["rows"]]
+    assert got == pytest.approx(list(expected), rel=1e-6)
+    reference = sm.OLS(y, scaled).fit()
+    assert model["fit"]["r2"] == pytest.approx(reference.rsquared, rel=1e-9)
+    assert model["fit"]["aic"] == pytest.approx(reference.aic, rel=1e-9)
+    assert model["rows"][2]["se"] == pytest.approx(reference.bse[2] / 1e12, rel=1e-6)
+
+
+@pytest.mark.parametrize("method", ["poisson", "logit", "quantile"])
+def test_large_regressors_match_a_well_scaled_fit(method):
+    """Same coefficients (in original units) whether the regressors are in units or in millions."""
+    import pandas as pd
+
+    from app.datasets.typing import type_dataset
+
+    rng = np.random.default_rng(5)
+    x = rng.uniform(2e5, 5e7, 300)
+    xs = x / 1e6
+    y = {"poisson": rng.poisson(np.exp(1.0 + 0.03 * xs - 0.0002 * xs**2)),
+         "logit": (rng.random(300) < 1 / (1 + np.exp(-(-1.0 + 0.12 * xs - 0.0008 * xs**2)))).astype(int),
+         "quantile": 5e6 + 40 * x + 1e-7 * x**2 + rng.normal(0, 3e7, 300)}[method]
+    ds = type_dataset(pd.DataFrame({"x": x, "y": y}), dataset_id="big2", version=1, name="big2", is_sample=False, overrides={})
+    got = np.array([r["b"] for r in fit_model(ds, ModelSpec(y="y", x=["x"], sq=["x"], method=method))["rows"]])
+    scaled = sm.add_constant(np.column_stack([xs, xs**2]))
+    ref = {"poisson": lambda: sm.Poisson(y, scaled).fit(disp=0).params, "logit": lambda: sm.Logit(y, scaled).fit(disp=0).params,
+           "quantile": lambda: sm.QuantReg(y, scaled).fit(q=0.5, max_iter=5000).params}[method]()
+    assert np.all(np.isfinite(got))
+    assert got == pytest.approx(ref / np.array([1, 1e6, 1e12]), rel=1e-3)

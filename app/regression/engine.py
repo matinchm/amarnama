@@ -15,19 +15,28 @@ from app.datasets.typing import TypedDataset
 from app.regression.design import build_predictors, build_terms, complete_rows, dependent_columns
 from app.regression.diagnostics import MIN_CLUSTERS, MIN_ROWS_PER_PREDICTOR, message
 from app.regression.estimators.common import Context
+from app.regression.estimators import extra
 from app.regression.estimators.likelihood import fit_glm, fit_multinomial, fit_ordered
 from app.regression.estimators.linear import fit_fixed_effects, fit_iv, fit_ols, fit_quantile
 from app.regression.estimators.penalized import fit_penalized
-from app.regression.methods import CLUSTER_METHODS, METHODS, default_method, is_count_like
+from app.regression.methods import CLUSTER_METHODS, ENTITY_METHODS, IV_METHODS, LOG_METHODS, METHODS, default_method
 from app.regression.spec import ModelSpec
 
 logger = logging.getLogger(__name__)
 
 RUNNERS = {
     "ols": fit_ols, "quantile": fit_quantile, "fe": fit_fixed_effects, "iv": fit_iv,
-    "lasso": lambda c: fit_penalized(c, "lasso"), "ridge": lambda c: fit_penalized(c, "ridge"),
+    "lasso": lambda c: fit_penalized(c, "lasso"), "ridge": lambda c: fit_penalized(c, "ridge"), "enet": lambda c: fit_penalized(c, "enet"),
     "logit": lambda c: fit_glm(c, "logit"), "probit": lambda c: fit_glm(c, "probit"),
     "poisson": lambda c: fit_glm(c, "poisson"), "negbin": lambda c: fit_glm(c, "negbin"),
+    "wls": extra.fit_wls, "olshac": extra.fit_olshac, "glsar": extra.fit_glsar, "rlm": extra.fit_rlm,
+    "gausslog": lambda c: extra.fit_glm_log(c, "gausslog"), "gamma": lambda c: extra.fit_glm_log(c, "gamma"),
+    "invgauss": lambda c: extra.fit_glm_log(c, "invgauss"), "fraclogit": extra.fit_fractional, "beta": extra.fit_beta, "tobit": extra.fit_tobit,
+    "re": extra.fit_random_effects, "be": extra.fit_between, "fd": extra.fit_first_difference,
+    "liml": lambda c: fit_iv(c, "liml"), "gmm": lambda c: fit_iv(c, "gmm"),
+    "cloglog": extra.fit_cloglog,
+    "genpoisson": lambda c: extra.fit_count_extra(c, "genpoisson"), "zip": lambda c: extra.fit_count_extra(c, "zip"),
+    "zinb": lambda c: extra.fit_count_extra(c, "zinb"),
 }
 
 
@@ -35,8 +44,8 @@ def resolve_method(ds: TypedDataset, spec: ModelSpec) -> str | None:
     outcome = ds.column(spec.y)
     if outcome is None or not outcome.usable:
         return None
-    if spec.method in METHODS and METHODS[spec.method].applies(ds, outcome):
-        return spec.method
+    if spec.method in METHODS:
+        return spec.method              # the user's choice stands; fit_model explains it if it does not fit the outcome
     return default_method(outcome)
 
 
@@ -56,14 +65,16 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
     method = resolve_method(ds, spec)
     if outcome is None or method is None:
         return _error("err.notUsable")
-    if method == "fe" and not spec.entity:
+    if not METHODS[method].applies(ds, outcome):
+        return _error("err.methodMismatch")
+    if method in ENTITY_METHODS and not spec.entity:
         return _error("err.needEntity")
-    if method == "iv" and not spec.inst:
+    if method in IV_METHODS and not spec.inst:
         return _error("err.needInstruments")
 
     columns = [c for c in (ds.column(n) for n in spec.x) if c and c.usable and c.name != outcome.name]
-    instrument_columns = [c for c in (ds.column(n) for n in spec.inst) if c and c.usable] if method == "iv" else []
-    if method == "iv":
+    instrument_columns = [c for c in (ds.column(n) for n in spec.inst) if c and c.usable] if method in IV_METHODS else []
+    if method in IV_METHODS:
         columns = [c for c in columns if c.name not in spec.inst]
     numeric_like = {c.name: c for c in columns if c.type in ("numeric", "ordinal", "binary")}
     squares = [numeric_like[n] for n in spec.sq if n in numeric_like and numeric_like[n].type != "binary"]
@@ -73,13 +84,13 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
         return _error("err.noPredictors")
 
     # outcome as numbers: category index for ordered/multinomial models
-    if method in ("ologit", "mlogit"):
+    if method in ("ologit", "oprobit", "mlogit"):
         codes = pd.Categorical(ds.categories[outcome.name], categories=outcome.levels).codes
         y_all = np.where(codes < 0, np.nan, codes.astype(float))
     else:
         y_all = ds.numeric[outcome.name]
     instruments = build_predictors(ds, instrument_columns, outcome)
-    group_name = spec.entity if method == "fe" else spec.cluster if method in CLUSTER_METHODS else None
+    group_name = spec.entity if method in ENTITY_METHODS else spec.cluster if method in CLUSTER_METHODS else None
     keys = _group_keys(ds, group_name)
     group_flag = None if keys is None else np.array([np.nan if k is None else 1.0 for k in keys])
 
@@ -88,17 +99,15 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
     warnings: list[dict] = []
     family = METHODS[method].family
 
-    use_log = spec.log and family in ("linear", "penalized") and outcome.type != "binary"
+    use_log = spec.log and method in LOG_METHODS and outcome.type != "binary"
     if use_log:
         if np.any(y <= 0):
             return _error("err.logPositive")
         y = np.log(y)
-    if method in ("poisson", "negbin") and not is_count_like(ds, outcome):
-        return _error("err.countOnly")
 
     X = np.column_stack([p["values"][mask] for p in predictors])
     dropped: list[str] = []
-    if method != "fe":
+    if method not in ("fe", "re", "be", "fd"):
         dependent = set(dependent_columns(X))
         if dependent:
             dropped = [predictors[j]["name"] for j in sorted(dependent)]
@@ -123,7 +132,7 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
     cluster = None
     if keys is not None:
         groups = keys[mask]
-        if method == "fe":
+        if method in ENTITY_METHODS:
             ctx.entities = groups
         else:
             codes = np.unique(groups, return_inverse=True)[1]
@@ -140,6 +149,8 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
     try:
         if method == "ologit":
             result = fit_ordered(ctx, len(outcome.levels))
+        elif method == "oprobit":
+            result = fit_ordered(ctx, len(outcome.levels), "probit")
         elif method == "mlogit":
             result = fit_multinomial(ctx, outcome.levels)
         else:

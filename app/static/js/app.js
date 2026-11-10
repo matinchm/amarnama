@@ -22,7 +22,7 @@
 
   // ---------- each workspace tab remembers its own state (the URL holds the model, variables, search) ----------
   function currentTab() {
-    const match = location.pathname.match(/^\/d\/([0-9a-f-]{36})\/(overview|pair|regression|data)$/);
+    const match = location.pathname.match(/^\/d\/([0-9a-f-]{36})\/(overview|pair|tests|regression|data)$/);
     return match ? { dataset: match[1], tab: match[2] } : null;
   }
   function rememberTab() {
@@ -35,7 +35,17 @@
     document.querySelectorAll('a.tab[href]').forEach((link) => {
       const match = link.pathname.match(/^\/d\/([0-9a-f-]{36})\/(\w+)$/);
       if (!match || link.getAttribute('aria-current') === 'page') return;
-      const saved = session.get(`amarnama.tab.${match[1]}.${match[2]}`);
+      let saved = session.get(`amarnama.tab.${match[1]}.${match[2]}`);
+      if (!saved && (match[2] === 'tests' || match[2] === 'regression')) {
+        // the variables chosen on Tests carry over to Regression and back
+        const other = session.get(`amarnama.tab.${match[1]}.${match[2] === 'tests' ? 'regression' : 'tests'}`);
+        const query = other && other.split('?')[1];
+        if (query) {
+          const kept = new URLSearchParams();
+          new URLSearchParams(query).forEach((value, key) => { if (['y', 'x', 'entity', 'endog', 'inst'].includes(key)) kept.append(key, value); });
+          if ([...kept].length) saved = `${link.pathname}?${kept}`;
+        }
+      }
       if (saved && saved.startsWith(link.pathname)) link.setAttribute('href', saved);
     });
   }
@@ -153,6 +163,10 @@
     } else if (action === 'clear-predictors') {
       target.closest('form')?.querySelectorAll('input[name="x"]:checked').forEach((box) => { box.checked = false; });
       target.closest('form')?.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (action === 'select-all-predictors') {
+      const form = target.closest('form');
+      form?.querySelectorAll('.predictor-chip:not([hidden]) input[name="x"]').forEach((box) => { box.checked = true; });
+      form?.dispatchEvent(new Event('change', { bubbles: true }));
     } else if (action === 'select-stars') {
       const form = target.closest('form');
       form?.querySelectorAll('input[name="x"][data-star]').forEach((box) => { box.checked = true; });
@@ -169,6 +183,39 @@
       const checked = item.querySelector('input')?.checked;
       item.hidden = Boolean(query) && !checked && !item.textContent.toLowerCase().includes(query);
     });
+  });
+
+
+  // ---------- Tests tab: search narrows the navigator and the test cards ----------
+  document.addEventListener('input', (event) => {
+    const input = event.target.closest('[data-test-search]');
+    if (!input) return;
+    const query = input.value.trim().toLowerCase();
+    const matches = (el) => !query || (el.dataset.search || '').includes(query);
+    document.querySelectorAll('.test-nav-link, .test-card').forEach((el) => { el.hidden = !matches(el); });
+    let visible = 0;
+    document.querySelectorAll('[data-test-group]').forEach((section) => {
+      const any = [...section.querySelectorAll('.test-card')].some((card) => !card.hidden);
+      section.hidden = !any;
+    });
+    document.querySelectorAll('[data-nav-group]').forEach((group) => {
+      const any = [...group.querySelectorAll('.test-nav-link')].some((item) => !item.hidden);
+      group.hidden = !any;
+      if (any) visible += 1;
+    });
+    const empty = document.querySelector('[data-test-empty]');
+    if (empty) empty.hidden = visible > 0;
+  });
+  // jumping to a test highlights it briefly
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('.test-nav-link a, a.test-nav-title');
+    if (!link) return;
+    const target = document.getElementById(link.getAttribute('href').slice(1));
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.classList.add('is-target');
+    setTimeout(() => target.classList.remove('is-target'), 1600);
   });
 
   // ---------- file drop zone ----------

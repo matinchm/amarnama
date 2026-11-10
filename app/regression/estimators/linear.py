@@ -3,12 +3,12 @@
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-from linearmodels.iv import IV2SLS
+from linearmodels.iv import IV2SLS, IVGMM, IVLIML
 from linearmodels.panel import PanelOLS
 from statsmodels.stats.diagnostic import het_breuschpagan
 
 from app.regression.diagnostics import MIN_CLUSTERS, VIF_LIMIT, joint_tests, message, ols_checks, vif
-from app.regression.estimators.common import Context, coefficient_row, information, rows_from_arrays, thin
+from app.regression.estimators.common import Context, coefficient_row, information, rows_from_arrays, scaled_design, thin
 
 
 def _attach_vif(rows: list[dict], X: np.ndarray, warnings: list[dict]) -> float:
@@ -25,7 +25,7 @@ def fit_ols(ctx: Context) -> dict:
     if lpm:
         ctx.spec = ctx.spec.model_copy(update={"robust": True})
         ctx.warnings.append(message("warn.lpm"))
-    X = sm.add_constant(ctx.X, has_constant="add")
+    X, scale = scaled_design(ctx.X)                           # well-conditioned; coefficients are mapped back below
     model = sm.OLS(ctx.y, X)
     if ctx.clusters is not None:
         result = model.fit(cov_type="cluster", cov_kwds={"groups": ctx.clusters}, use_t=True)   # df = G − 1
@@ -38,7 +38,8 @@ def fit_ols(ctx: Context) -> dict:
         se_type = "classic"
 
     sd_y = float(np.std(ctx.y, ddof=1))
-    rows = rows_from_arrays(ctx, result.params, result.bse, result.tvalues, result.pvalues, result.conf_int(0.05), sd_y=sd_y)
+    params, bse, cov = np.asarray(result.params) / scale, np.asarray(result.bse) / scale, np.asarray(result.cov_params()) / np.outer(scale, scale)
+    rows = rows_from_arrays(ctx, params, bse, result.tvalues, result.pvalues, np.asarray(result.conf_int(0.05)) / scale[:, None], sd_y=sd_y)
     max_vif = _attach_vif(rows, ctx.X, ctx.warnings)
 
     bp_lm, bp_p, *_ = het_breuschpagan(result.resid, X)       # Koenker (studentized) version
@@ -53,15 +54,16 @@ def fit_ols(ctx: Context) -> dict:
                 "df1": int(result.df_model), "df2": inference_df, "rmse": rmse, "bp": {"lm": float(bp_lm), "p": float(bp_p)},
                 **information(result.llf, X.shape[1], ctx.n)},
         "checks": ols_checks(n=ctx.n, k=X.shape[1], max_vif=max_vif, bp_p=float(bp_p), resid=np.asarray(result.resid), rmse=rmse),
-        "joint_tests": joint_tests(ctx.predictors, ctx.column_types, np.asarray(result.params), np.asarray(result.cov_params()), 1, inference_df),
+        "joint_tests": joint_tests(ctx.predictors, ctx.column_types, params, cov, 1, inference_df),
         "plot": {"actual": thin(ctx.y), "fitted": thin(result.fittedvalues), "resid": thin(result.resid)},
     }
 
 
 def fit_quantile(ctx: Context) -> dict:
-    X = sm.add_constant(ctx.X, has_constant="add")
+    X, scale = scaled_design(ctx.X)
     result = sm.QuantReg(ctx.y, X).fit(q=ctx.spec.tau, max_iter=5000)
-    rows = rows_from_arrays(ctx, result.params, result.bse, result.tvalues, result.pvalues, result.conf_int(0.05),
+    rows = rows_from_arrays(ctx, np.asarray(result.params) / scale, np.asarray(result.bse) / scale, result.tvalues, result.pvalues,
+                            np.asarray(result.conf_int(0.05)) / scale[:, None],
                             sd_y=float(np.std(ctx.y, ddof=1)))
     _attach_vif(rows, ctx.X, ctx.warnings)
     return {"rows": rows, "se_type": "kernel", "fit": {"tau": ctx.spec.tau, "pseudo": float(result.prsquared)},
@@ -103,7 +105,7 @@ def fit_fixed_effects(ctx: Context) -> dict:
             "plot": {"actual": thin(fitted + resid), "fitted": thin(fitted), "resid": thin(resid)}}
 
 
-def fit_iv(ctx: Context) -> dict:
+def fit_iv(ctx: Context, kind: str = "2sls") -> dict:
     endogenous = [j for j, p in enumerate(ctx.predictors) if p["meta"]["source"] in ctx.spec.endog]
     exogenous = [j for j in range(len(ctx.predictors)) if j not in endogenous]
     if not endogenous:
@@ -115,14 +117,21 @@ def fit_iv(ctx: Context) -> dict:
     exog = pd.DataFrame(np.column_stack([np.ones(ctx.n), ctx.X[:, exogenous]]), columns=["const", *[names[j] for j in exogenous]])
     endog = pd.DataFrame(ctx.X[:, endogenous], columns=[names[j] for j in endogenous])
     instruments = pd.DataFrame(ctx.instruments, columns=[f"z_{i}" for i in range(ctx.instruments.shape[1])])
-    result = IV2SLS(pd.Series(ctx.y, name="y"), exog, endog, instruments).fit(cov_type="robust" if ctx.spec.robust else "unadjusted")
+    dependent = pd.Series(ctx.y, name="y")
+    base = IV2SLS(dependent, exog, endog, instruments).fit(cov_type="robust" if ctx.spec.robust else "unadjusted")
+    if kind == "liml":
+        result = IVLIML(dependent, exog, endog, instruments).fit(cov_type="robust" if ctx.spec.robust else "unadjusted")
+    elif kind == "gmm":
+        result = IVGMM(dependent, exog, endog, instruments).fit(cov_type="robust")
+    else:
+        result = base
 
-    first_stage_f = float(np.min(result.first_stage.diagnostics["f.stat"]))
+    first_stage_f = float(np.min(base.first_stage.diagnostics["f.stat"]))
     if first_stage_f < 10:
         ctx.warnings.append(message("warn.ivWeak", f=f"{first_stage_f:.1f}"))
     sargan = None
     if ctx.instruments.shape[1] > len(endogenous):
-        test = result.sargan
+        test = result.j_stat if kind == "gmm" else base.sargan
         if np.isfinite(getattr(test, "pval", np.nan)):
             sargan = {"stat": float(test.stat), "p": float(test.pval), "df": int(test.df)}
             if sargan["p"] < 0.05:
