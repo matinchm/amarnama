@@ -11,7 +11,7 @@
         <a class="btn btn-primary btn-lg" href="/projects">{{ t("landing.start") }}</a>
         <form method="post" action="/projects/sample" data-busy>{{ csrf() }}<button class="btn btn-outline btn-lg" type="submit">{{ t("landing.trySample") }}</button></form>
       </div>
-      <p class="hero-trust">{{ t("landing.trust1") }} · {{ t("landing.trust2") }} · {{ t("landing.trust3") }}</p>
+      <p class="hero-trust">{% if auth_enabled %}{{ t("landing.trust1a") }} · {{ t("landing.trust2a") }} · {{ t("landing.trust3") }}{% else %}{{ t("landing.trust1") }} · {{ t("landing.trust2") }} · {{ t("landing.trust3") }}{% endif %}</p>
     </div>
 
     <div class="preview" aria-hidden="true">
@@ -69,10 +69,10 @@
 
 <section class="section alt" id="privacy">
   <div class="container privacy">
-    <div><h2>{{ t("landing.privacyTitle") }}</h2><p>{{ t("landing.privacyText") }}</p></div>
+    <div><h2>{{ t("landing.privacyTitle") }}</h2><p>{{ t("landing.privacyTextA" if auth_enabled else "landing.privacyText") }}</p></div>
     <ul class="privacy-list">
       {% for glyph, key in [("user", "privacy1"), ("trash", "privacy2"), ("shield", "privacy3")] %}
-      <li>{{ icon(glyph) }}{{ t("landing." ~ key) }}</li>
+      <li>{{ icon(glyph) }}{{ t("landing." ~ key ~ ("A" if auth_enabled else "")) }}</li>
       {% endfor %}
     </ul>
   </div>

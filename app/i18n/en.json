@@ -1078,5 +1078,11 @@
   "adv.ecm": "The series look non-stationary but cointegrated; the error-correction model shows the long-run relation and the adjustment.",
   "adv.ardl": "The series look non-stationary and cointegration was not confirmed; ARDL handles the dynamics with lags (also consider differencing).",
   "adv.hosmer": "The Hosmer–Lemeshow test found the logit fit poor; try the asymmetric cloglog link.",
-  "adv.zinb": "On top of overdispersion, the excess-zero tests also flagged (they compare with Poisson, so overdispersion alone can trigger them); check the zero-inflated negative binomial as an alternative."
+  "adv.zinb": "On top of overdispersion, the excess-zero tests also flagged (they compare with Poisson, so overdispersion alone can trigger them); check the zero-inflated negative binomial as an alternative.",
+  "landing.trust1a": "Account or guest",
+  "landing.trust2a": "Guest data is erased automatically",
+  "landing.privacyTextA": "With an account your projects are kept. If you only want to try it, enter as a guest: your file lasts only for that session and is erased for good when you end it or after a few hours of inactivity.",
+  "landing.privacy1A": "Account or guest",
+  "landing.privacy2A": "Guest data is auto-deleted",
+  "landing.privacy3A": "One button erases a guest session"
 }
