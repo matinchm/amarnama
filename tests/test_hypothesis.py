@@ -147,3 +147,43 @@ def test_adf_runs_on_very_short_series():
     rng = np.random.default_rng(15)
     ds = _dataset(pd.DataFrame({"y": np.cumsum(rng.normal(size=16)), "x": rng.normal(size=16)}))
     assert _run(ds, "adf", y="y")["status"] == "ok"
+
+
+def test_chow_finds_a_break_in_the_middle_and_not_without_one():
+    rng = np.random.default_rng(51)
+    n = 300
+    x = rng.normal(size=n)
+    broken = np.where(np.arange(n) < n // 2, 1 + 2 * x, 4 - 1 * x) + rng.normal(size=n)
+    stable = 1 + 2 * x + rng.normal(size=n)
+    ds = _dataset(pd.DataFrame({"x": x, "broken": broken, "stable": stable}))
+    assert _run(ds, "chow", y="broken", x=["x"])["problem"] is True
+    assert _run(ds, "chow", y="stable", x=["x"])["problem"] is False
+    assert _run(ds, "cusum", y="broken", x=["x"])["status"] == "ok"
+
+
+def test_chow_matches_a_manual_computation():
+    rng = np.random.default_rng(52)
+    n = 120
+    x = rng.normal(size=n)
+    y = 1 + x + rng.normal(size=n)
+    ds = _dataset(pd.DataFrame({"x": x, "y": y}))
+    result = _run(ds, "chow", y="y", x=["x"])
+    X = np.column_stack([np.ones(n), x])
+
+    def rss(a, b):
+        r = y[a:b] - X[a:b] @ np.linalg.lstsq(X[a:b], y[a:b], rcond=None)[0]
+        return r @ r
+
+    expected = ((rss(0, n) - rss(0, 60) - rss(60, n)) / 2) / ((rss(0, 60) + rss(60, n)) / (n - 4))
+    assert result["stat"] == pytest.approx(expected, rel=1e-9)
+
+
+def test_vuong_prefers_zip_when_there_are_structural_zeros():
+    rng = np.random.default_rng(53)
+    n = 900
+    x = rng.normal(size=n)
+    mu = np.exp(0.8 + 0.3 * x)
+    zeros = rng.random(n) < 0.35
+    ds = _dataset(pd.DataFrame({"x": x, "zinfl": np.where(zeros, 0, rng.poisson(mu)), "plain": rng.poisson(mu)}))
+    assert _run(ds, "vuong", y="zinfl", x=["x"])["problem"] is True
+    assert _run(ds, "vuong", y="plain", x=["x"])["problem"] is False

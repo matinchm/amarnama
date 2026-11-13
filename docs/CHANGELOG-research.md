@@ -68,3 +68,45 @@ Work follows `docs/research-roadmap-prompt.md`. Nothing here is committed or pus
 * All tests pass in the test image (see the final count in the session report). The Tests tab, regression form and results were checked in a browser on
   the sample dataset; the honest-intervals panel was checked with a worker running the current code.
 * Not verified: behaviour on very large datasets for the new time-series estimators; Persian layout of every new card.
+
+
+---
+
+# Round 2: closing the gaps found after round 1
+
+## Post-estimation (done)
+
+* Every estimator that has a covariance matrix now returns it (`cov`, `cov_names`); checked equal to its standard errors for 13 methods.
+* **Wald tests on coefficients** (all selected = 0; b1 - b2 = c; sum = c), F with the model's residual df for t-based models, chi-square otherwise;
+  checked against statsmodels' `f_test` / `t_test`.
+* **Predictions** with a confidence interval for the mean and, for linear models, a prediction interval for a new observation; probabilities for
+  logit/probit/cloglog, expected values for count and log-link models; checked against statsmodels' `get_prediction` and `predict`.
+* **Average marginal effects** for count models (b x mean mu) and complementary log-log, checked against statsmodels' `get_margeff` and a numeric derivative.
+* **Model comparison**: likelihood-ratio test between two saved models (same outcome and sample; nestedness is the user's claim and the page says so)
+  plus AIC/BIC; checked against statsmodels log-likelihoods. Non-nested pairs: Vuong test (ZIP vs Poisson) on the Tests tab.
+* **Structural-break tests** on the Tests tab: Chow (break at the middle of the time-ordered sample; checked against a manual computation) and CUSUM.
+
+## Sampling weights (done for four methods)
+
+* `weight` column for OLS (weighted least squares with the weighted HC1 sandwich), logit, probit and Poisson (weighted maximum likelihood with
+  the probability-weight sandwich, Stata's n/(n-1) convention). Validated against independent closed forms (`docs/validation.md`),
+  equal weights reproduce unweighted coefficients, integer weights equal repeated rows.
+* **Not modelled:** survey strata and finite-population corrections; weights for other estimators (the form says which are supported).
+
+## Reproducible bundle (now 36 of the 37 methods)
+
+* Added: between/first-difference, LIML, GMM, GLMs with log link, fractional logit, beta, GLS-AR(1), generalized Poisson, ZIP, ZINB, ordered logit/probit,
+  lasso/ridge/elastic net, ARIMA, VAR, ARDL, ECM and the weighted models. Each generated script is executed in the tests.
+* Still not covered: multinomial logit (the table has outcome groups). The button is hidden for it.
+
+## Validation additions
+
+* Weighted OLS and weighted logit (independent numpy), and the within estimator's cluster-robust standard error (agrees to 2.8 digits;
+  linearmodels' small-sample convention differs by 0.17 %).
+
+## Things that remain true and cannot be fixed from here
+
+* No Stata or R was available, so no direct comparison with their output. The estimators were compared with NIST certified values and with
+  independent implementations instead.
+* Missing data are still handled by listwise deletion (no imputation).
+* The workflow bootstrap is a heuristic without a general proof, and the UI says so.

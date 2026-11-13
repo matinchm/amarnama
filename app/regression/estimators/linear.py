@@ -8,7 +8,7 @@ from linearmodels.panel import PanelOLS
 from statsmodels.stats.diagnostic import het_breuschpagan
 
 from app.regression.diagnostics import MIN_CLUSTERS, VIF_LIMIT, joint_tests, message, ols_checks, vif
-from app.regression.estimators.common import Context, coefficient_row, information, rows_from_arrays, scaled_design, thin
+from app.regression.estimators.common import Context, attach_cov, coefficient_row, information, rows_from_arrays, scaled_design, thin
 
 
 def _attach_vif(rows: list[dict], X: np.ndarray, warnings: list[dict]) -> float:
@@ -26,7 +26,10 @@ def fit_ols(ctx: Context) -> dict:
         ctx.spec = ctx.spec.model_copy(update={"robust": True})
         ctx.warnings.append(message("warn.lpm"))
     X, scale = scaled_design(ctx.X)                           # well-conditioned; coefficients are mapped back below
-    model = sm.OLS(ctx.y, X)
+    weighted = ctx.weights is not None
+    if weighted:                                              # probability weights: weighted least squares with the weighted sandwich
+        ctx.spec = ctx.spec.model_copy(update={"robust": True})
+    model = sm.WLS(ctx.y, X, weights=ctx.weights) if weighted else sm.OLS(ctx.y, X)
     if ctx.clusters is not None:
         result = model.fit(cov_type="cluster", cov_kwds={"groups": ctx.clusters}, use_t=True)   # df = G − 1
         se_type = "cluster"
@@ -47,7 +50,7 @@ def fit_ols(ctx: Context) -> dict:
         ctx.warnings.append(message("warn.heteroskedasticity"))
     inference_df = int(result.df_resid_inference) if getattr(result, "df_resid_inference", None) else int(result.df_resid)
     rmse = float(np.sqrt(result.mse_resid))
-    return {
+    return attach_cov({
         "rows": rows, "se_type": se_type, "lpm": lpm, "robust": se_type != "classic",
         "skewed": bool(abs(float(pd.Series(ctx.y).skew())) > 1.2),          # suggests trying log(Y)
         "fit": {"r2": float(result.rsquared), "adj": float(result.rsquared_adj), "F": float(result.fvalue), "pF": float(result.f_pvalue),
@@ -56,7 +59,7 @@ def fit_ols(ctx: Context) -> dict:
         "checks": ols_checks(n=ctx.n, k=X.shape[1], max_vif=max_vif, bp_p=float(bp_p), resid=np.asarray(result.resid), rmse=rmse),
         "joint_tests": joint_tests(ctx.predictors, ctx.column_types, params, cov, 1, inference_df),
         "plot": {"actual": thin(ctx.y), "fitted": thin(result.fittedvalues), "resid": thin(result.resid)},
-    }
+    }, rows, cov)
 
 
 def fit_quantile(ctx: Context) -> dict:
@@ -66,8 +69,9 @@ def fit_quantile(ctx: Context) -> dict:
                             np.asarray(result.conf_int(0.05)) / scale[:, None],
                             sd_y=float(np.std(ctx.y, ddof=1)))
     _attach_vif(rows, ctx.X, ctx.warnings)
-    return {"rows": rows, "se_type": "kernel", "fit": {"tau": ctx.spec.tau, "pseudo": float(result.prsquared)},
-            "plot": {"actual": thin(ctx.y), "fitted": thin(result.fittedvalues), "resid": thin(result.resid)}}
+    cov = np.asarray(result.cov_params()) / np.outer(scale, scale)
+    return attach_cov({"rows": rows, "se_type": "kernel", "fit": {"tau": ctx.spec.tau, "pseudo": float(result.prsquared)},
+                       "plot": {"actual": thin(ctx.y), "fitted": thin(result.fittedvalues), "resid": thin(result.resid)}}, rows, cov)
 
 
 def fit_fixed_effects(ctx: Context) -> dict:
@@ -100,9 +104,10 @@ def fit_fixed_effects(ctx: Context) -> dict:
     ctx.predictors = [ctx.predictors[j] for j in kept]
     fitted = np.asarray(result.fitted_values).ravel()
     resid = np.asarray(result.resids).ravel()
-    return {"rows": rows, "se_type": "cluster", "dropped": dropped,
-            "fit": {"r2": float(result.rsquared_within), "groups": int(groups), "rmse": float(np.sqrt(np.mean(resid**2)))},
-            "plot": {"actual": thin(fitted + resid), "fitted": thin(fitted), "resid": thin(resid)}}
+    used = [names[j] for j in kept]
+    return attach_cov({"rows": rows, "se_type": "cluster", "dropped": dropped,
+                       "fit": {"r2": float(result.rsquared_within), "groups": int(groups), "rmse": float(np.sqrt(np.mean(resid**2)))},
+                       "plot": {"actual": thin(fitted + resid), "fitted": thin(fitted), "resid": thin(resid)}}, rows, result.cov.loc[used, used].to_numpy())
 
 
 def fit_iv(ctx: Context, kind: str = "2sls") -> dict:
@@ -146,6 +151,6 @@ def fit_iv(ctx: Context, kind: str = "2sls") -> dict:
                             ci.loc[order].to_numpy(), sd_y=float(np.std(ctx.y, ddof=1)))
     fitted = np.asarray(result.fitted_values).ravel()
     resid = np.asarray(result.resids).ravel()
-    return {"rows": rows, "se_type": "robust" if ctx.spec.robust else "classic", "robust": ctx.spec.robust,
-            "fit": {"r2": float(result.rsquared), "rmse": float(np.sqrt(np.mean(resid**2))), "firstStageF": first_stage_f, "sargan": sargan},
-            "plot": {"actual": thin(ctx.y), "fitted": thin(fitted), "resid": thin(resid)}}
+    return attach_cov({"rows": rows, "se_type": "robust" if ctx.spec.robust else "classic", "robust": ctx.spec.robust,
+                       "fit": {"r2": float(result.rsquared), "rmse": float(np.sqrt(np.mean(resid**2))), "firstStageF": first_stage_f, "sargan": sargan},
+                       "plot": {"actual": thin(ctx.y), "fitted": thin(fitted), "resid": thin(resid)}}, rows, result.cov.loc[order, order].to_numpy())

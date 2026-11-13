@@ -1,0 +1,74 @@
+{# After estimation: test a restriction on coefficients (Wald) and predict with intervals. #}
+{% from "macros.html" import alert, stat with context %}
+{% set base = "/d/" ~ dataset.id ~ "/regression/post" %}
+{% macro spec_hidden(spec) -%}
+  {% for key in ("y", "method", "entity", "time", "weight", "cluster", "ia", "ib") %}{% if spec[key] %}<input type="hidden" name="{{ key }}" value="{{ spec[key] }}">{% endif %}{% endfor %}
+  {% for key in ("x", "endog", "inst", "sq") %}{% for v in spec[key] %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endfor %}
+  {% if spec.log %}<input type="hidden" name="log" value="1">{% endif %}
+  {% if spec.robust is not none %}<input type="hidden" name="robust" value="{{ 1 if spec.robust else 0 }}">{% endif %}
+  <input type="hidden" name="tau" value="{{ spec.tau }}"><input type="hidden" name="run" value="1">
+{%- endmacro %}
+{% if not ready %}
+  {{ alert(t("post.noCov"), "info") }}
+{% else %}
+<section class="card stack">
+  <div class="card-header flush"><div><h2 class="card-title">{{ t("post.title") }}</h2><p class="card-description">{{ t("post.help") }}</p></div></div>
+
+  <form class="stack" hx-get="{{ base }}" hx-target="#post-slot" hx-swap="innerHTML" hx-push-url="false">
+    {{ spec_hidden(spec) }}
+    <span class="label flush">{{ t("post.waldTitle") }}</span>
+    <div class="chips">
+      {% for n in names %}<label class="chip"><input type="checkbox" name="pc" value="{{ n }}" {% if n in selected %}checked{% endif %}>{% if n == "_cons" %}{{ t("coef.constant") }}{% else %}<bdi>{{ n }}</bdi>{% endif %}</label>{% endfor %}
+    </div>
+    <div class="row wrap">
+      <select class="select select-sm" name="pm" aria-label="{{ t('post.mode') }}">
+        <option value="zero" {% if mode == "zero" %}selected{% endif %}>{{ t("post.modeZero") }}</option>
+        <option value="equal" {% if mode == "equal" %}selected{% endif %}>{{ t("post.modeEqual") }}</option>
+        <option value="sum" {% if mode == "sum" %}selected{% endif %}>{{ t("post.modeSum") }}</option>
+      </select>
+      <label class="row tight small"><span class="muted">{{ t("post.constant") }}</span><input class="input input-sm" type="number" step="any" name="pk" value="{{ constant }}" style="width:7rem"></label>
+      <button class="btn btn-outline btn-sm" type="submit">{{ t("post.runTest") }}</button>
+    </div>
+    {% if wald_error %}{{ alert(wald_error, "warning") }}{% endif %}
+    {% if wald %}
+    <div class="stack">
+      <div class="verdict {{ 'verdict-problem' if wald.p < 0.05 else 'verdict-ok' }}">
+        <span class="verdict-label">{{ t("post.result") }}</span>
+        <p dir="ltr" class="mono">H₀: {{ wald.restriction }}</p>
+        <p>{{ t("post.rejected" if wald.p < 0.05 else "post.notRejected") }}</p>
+      </div>
+      <table class="table result-table" dir="ltr"><tbody>
+        <tr><th>{{ wald.test }}{% if wald.df2 %}({{ wald.df1 }}, {{ wald.df2 }}){% else %}({{ wald.df1 }}){% endif %}</th><td class="mono">{{ wald.stat|fmt(5) }}</td></tr>
+        <tr><th>p-value</th><td class="mono">{{ wald.p|fmt_p }}{% if wald.p >= 0.001 %}  ({{ wald.p|fmt(4) }}){% endif %}</td></tr>
+        {% if wald.estimate is not none %}<tr><th>{{ t("post.estimate") }}</th><td class="mono">{{ wald.estimate|fmt(5) }} ± {{ wald.se|fmt(4) }}</td></tr>{% endif %}
+      </tbody></table>
+    </div>
+    {% endif %}
+  </form>
+
+  <form class="stack" hx-get="{{ base }}" hx-target="#post-slot" hx-swap="innerHTML" hx-push-url="false">
+    {{ spec_hidden(spec) }}<input type="hidden" name="predict" value="1">
+    {% for n in selected %}<input type="hidden" name="pc" value="{{ n }}">{% endfor %}<input type="hidden" name="pm" value="{{ mode }}"><input type="hidden" name="pk" value="{{ constant }}">
+    <span class="label flush">{{ t("post.predictTitle") }}</span>
+    <div class="grid grid-2">
+      {% for s in sources %}
+      <label class="field"><span class="label"><bdi>{{ s.name }}</bdi></span>
+        {% if s.kind == "numeric" %}<input class="input input-sm" type="number" step="any" name="pv_{{ s.name }}" value="{{ values.get(s.name, s.default) }}">
+        {% else %}<select class="select select-sm" name="pv_{{ s.name }}">{% for lv in s.levels %}<option value="{{ lv }}" {% if values.get(s.name, s.default)|string == lv|string %}selected{% endif %}>{{ lv }}</option>{% endfor %}</select>{% endif %}</label>
+      {% endfor %}
+    </div>
+    <div><button class="btn btn-outline btn-sm" type="submit">{{ t("post.runPredict") }}</button></div>
+    {% if predict_error %}{{ alert(predict_error, "warning") }}{% endif %}
+    {% if prediction %}
+    {% set pr = prediction %}
+    <table class="table result-table" dir="ltr"><tbody>
+      <tr><th>{{ t("post.kind." ~ pr.kind) }}</th><td class="mono">{{ pr.estimate|fmt(5) }}</td></tr>
+      <tr><th>{{ t("post.ci", level=(pr.level * 100)|round|int) }}</th><td class="mono">[{{ pr.lo|fmt(5) }}, {{ pr.hi|fmt(5) }}]</td></tr>
+      {% if pr.new_lo is defined %}<tr><th>{{ t("post.pi", level=(pr.level * 100)|round|int) }}</th><td class="mono">[{{ pr.new_lo|fmt(5) }}, {{ pr.new_hi|fmt(5) }}]</td></tr>{% endif %}
+      <tr><th>{{ t("post.linearPredictor") }}</th><td class="mono">{{ pr.linear_predictor|fmt(5) }} ± {{ pr.se_linear_predictor|fmt(4) }}</td></tr>
+    </tbody></table>
+    {% if pr.log %}<p class="muted small">{{ t("post.logNote") }}</p>{% endif %}
+    {% endif %}
+  </form>
+</section>
+{% endif %}

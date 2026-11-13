@@ -90,7 +90,7 @@ def coefficient_spec(model: dict) -> dict:
     if grouped:
         notes.append(f"Base outcome: {model.get('reference')}")
     if has_effect:
-        notes.append("AME: average marginal effect on the probability")
+        notes.append("AME: average marginal effect on the expected count" if model["family"] == "count" else "AME: average marginal effect on the probability")
     return {"title": title, "sheet": "Coefficients", "columns": columns, "rows": rows, "notes": notes}
 
 

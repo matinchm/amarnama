@@ -62,12 +62,17 @@ def main() -> None:
     sizes = [int(s) for s in args.sizes.split(",")]
     families = {f for f in args.families.split(",") if f}
     todo = list(jobs(args.reps, sizes, families, args.b6))
+    np.random.default_rng(BASE_SEED).shuffle(todo)            # shuffled so that a partial run covers every cell evenly
     rows = []
+    partial = args.out + ".partial"
     with mp.Pool(args.workers) as pool:
         for i, chunk in enumerate(pool.imap_unordered(_job, todo, chunksize=4), 1):
             rows.extend(chunk)
             if i % 200 == 0:
                 print(f"{i}/{len(todo)} replications", flush=True)
+            if i % 3000 == 0:                                  # checkpoint: a long run can be reported on before it ends
+                os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+                pd.DataFrame(rows).to_csv(partial, index=False)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     pd.DataFrame(rows).to_csv(args.out, index=False)
     print(f"wrote {len(rows)} rows to {args.out}")

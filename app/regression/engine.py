@@ -22,7 +22,8 @@ from app.regression.estimators.likelihood import fit_glm, fit_multinomial, fit_o
 from app.regression.estimators.linear import fit_fixed_effects, fit_iv, fit_ols, fit_quantile
 from app.regression.estimators import timeseries
 from app.regression.estimators.penalized import fit_penalized
-from app.regression.methods import CLUSTER_METHODS, ENTITY_METHODS, IV_METHODS, LOG_METHODS, METHODS, ORDER_METHODS, default_method
+from app.regression.estimators.weighted import fit_weighted
+from app.regression.methods import CLUSTER_METHODS, ENTITY_METHODS, IV_METHODS, LOG_METHODS, METHODS, ORDER_METHODS, WEIGHT_METHODS, default_method
 from app.regression.spec import ModelSpec
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,11 @@ def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> di
         return _error("err.needEntity")
     if method in IV_METHODS and not spec.inst:
         return _error("err.needInstruments")
+    weight_column = ds.column(spec.weight) if spec.weight else None
+    if spec.weight and (weight_column is None or weight_column.type not in ("numeric", "constant") or spec.weight not in ds.numeric):
+        return _error("err.weightColumn")
+    if spec.weight and method not in WEIGHT_METHODS:
+        return _error("err.weightMethod")
 
     columns = [c for c in (ds.column(n) for n in spec.x) if c and c.usable and c.name != outcome.name]
     instrument_columns = [c for c in (ds.column(n) for n in spec.inst) if c and c.usable] if method in IV_METHODS else []
@@ -101,11 +107,14 @@ def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> di
     group_flag = None if keys is None else np.array([np.nan if k is None else 1.0 for k in keys])
 
     time_all = time_values(ds, spec.time) if spec.time else None
+    weight_all = ds.numeric[spec.weight] if spec.weight else None
+    if weight_all is not None:
+        weight_all = np.where(weight_all > 0, weight_all, np.nan)           # a zero or negative weight drops the row
     entity_all = keys if method in ENTITY_METHODS else (_group_keys(ds, spec.entity) if spec.entity and time_all is not None else None)
     entity_flag = None if entity_all is None or entity_all is keys else np.array([np.nan if k is None else 1.0 for k in entity_all])
     mask = complete_rows([y_all, *(p["values"] for p in predictors), *(p["values"] for p in instruments),
                           *([group_flag] if group_flag is not None else []), *([time_all] if time_all is not None else []),
-                          *([entity_flag] if entity_flag is not None else [])])
+                          *([entity_flag] if entity_flag is not None else []), *([weight_all] if weight_all is not None else [])])
     warnings: list[dict] = []
     order = None
     structure = None
@@ -161,6 +170,10 @@ def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> di
         ctx.time_rank = structure.time_rank
         if structure.time_given and (not structure.balanced or structure.gaps):
             warnings.append(message("warn.unbalancedPanel", entities=structure.entities, periods=structure.periods))
+    if weight_all is not None:
+        ctx.weights = take(weight_all)
+        ctx.weights = ctx.weights / ctx.weights.mean()                      # scale does not matter; mean 1 keeps numbers well behaved
+        warnings.append(message("warn.weightsPweight"))
     cluster = None
     if keys is not None:
         groups = take(keys)
@@ -183,7 +196,8 @@ def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> di
                     names=[p["name"] for p in ctx.predictors], entities=None if ctx.entities is None else ctx.entities.copy(),
                     time_rank=None if ctx.time_rank is None else ctx.time_rank.copy(), clusters=None if ctx.clusters is None else ctx.clusters.copy(),
                     instruments=None if ctx.instruments is None else ctx.instruments.copy(), instrument_names=list(ctx.instrument_names),
-                    sources={p["name"]: p["meta"] for p in ctx.predictors})
+                    sources={p["name"]: p["meta"] for p in ctx.predictors}, weights=None if ctx.weights is None else ctx.weights.copy(),
+                    levels=list(outcome.levels))
     try:
         if method == "ologit":
             result = fit_ordered(ctx, len(outcome.levels))
@@ -191,6 +205,8 @@ def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> di
             result = fit_ordered(ctx, len(outcome.levels), "probit")
         elif method == "mlogit":
             result = fit_multinomial(ctx, outcome.levels)
+        elif ctx.weights is not None and method in ("logit", "probit", "poisson"):
+            result = fit_weighted(ctx, method)
         else:
             result = RUNNERS[method](ctx)
     except (np.linalg.LinAlgError, ValueError) as error:
@@ -198,8 +214,11 @@ def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> di
         return _error("err.singular")
     if "error" in result:
         return result
+    cov = result.pop("_cov", None)
+    cov_names = result.pop("_cov_names", None)
 
     return {
+        "cov": None if cov is None else cov.tolist(), "cov_names": cov_names,
         "method": method, "family": family, "log": use_log, "n": n, "k": k, "total_rows": ds.row_count,
         "y": {"name": outcome.name, "type": outcome.type, "levels": outcome.levels},
         "warnings": ctx.warnings, "dropped": dropped + result.pop("dropped", []), "cluster": cluster,

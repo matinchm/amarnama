@@ -24,7 +24,7 @@ from app.exports.script import SUPPORTED as SCRIPT_METHODS
 from app.regression import advisor, decisions as decision_log, presenter, services
 from app.regression.engine import resolve_method
 from app.regression.methods import (AUTO_RUN_METHODS, CLUSTER_METHODS, ENTITY_METHODS, GROUP_ORDER, IV_METHODS, LOG_METHODS, METHODS, ROBUST_METHODS,
-                                    TIME_SERIES_METHODS, default_method)
+                                    TIME_SERIES_METHODS, WEIGHT_METHODS, default_method)
 from app.regression.spec import TAUS, ModelSpec
 from app.regression.tasks import boot_cache_key, bootstrap_workflow_task
 from app.regression.workflow_boot import DEFAULT_B
@@ -34,7 +34,7 @@ router = APIRouter(prefix="/d/{dataset_id}/regression", tags=["regression"])
 
 def spec_from(params) -> ModelSpec:
     """ModelSpec from query parameters or form data (multi-valued fields use getlist)."""
-    data = {key: params.get(key) for key in ("y", "method", "tau", "entity", "time", "cluster", "ia", "ib", "q", "ar", "ma", "diff", "lags")}
+    data = {key: params.get(key) for key in ("y", "method", "tau", "entity", "time", "weight", "cluster", "ia", "ib", "q", "ar", "ma", "diff", "lags")}
     for key in ("x", "endog", "inst", "sq"):
         data[key] = params.getlist(key)
     for key in ("log", "run"):
@@ -82,6 +82,7 @@ def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
         "instrument_candidates": [c for c in usable if c.name != outcome.name and c.name not in spec.x],
         "group_columns": group_columns, "taus": TAUS,
         "time_columns": [c for c in data.columns if is_time_like(c) and c.name != outcome.name],
+        "weight_columns": [c for c in data.columns if c.type == "numeric" and c.name != outcome.name], "weight_allowed": method in WEIGHT_METHODS,
         "suggestions": (ws.overview or {}).get("suggestions", [])[:3],
     }
 

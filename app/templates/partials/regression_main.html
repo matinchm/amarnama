@@ -114,7 +114,7 @@
       {% endif %}
     </section>
 
-    <details class="disclosure" {% if iv_method or ts_method or spec.sq or spec.ia or spec.time %}open{% endif %}>
+    <details class="disclosure" {% if iv_method or ts_method or spec.sq or spec.ia or spec.time or spec.weight %}open{% endif %}>
       <summary>{{ t("reg.advanced") }}</summary>
       <div class="disclosure-body stack">
         <label class="field"><span class="label">{{ t("reg.time") }}</span>
@@ -122,6 +122,13 @@
             <option value="">{{ t("reg.none") }}</option>
             {% for c in time_columns %}<option value="{{ c.name }}" {% if c.name == spec.time %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
           </select><span class="muted small">{{ t("reg.timeHelp") }}</span></label>
+        {% if weight_allowed and weight_columns %}
+        <label class="field"><span class="label">{{ t("opt.weight") }}</span>
+          <select class="select select-sm" name="weight">
+            <option value="">{{ t("reg.none") }}</option>
+            {% for c in weight_columns %}<option value="{{ c.name }}" {% if c.name == spec.weight %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select><span class="muted small">{{ t("opt.weightHelp") }}</span></label>
+        {% endif %}
         {% if ts_method %}
         <div class="field"><span class="label">{{ t("opt.tsOrders") }}</span>
           <div class="row nowrap">

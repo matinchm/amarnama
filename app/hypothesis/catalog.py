@@ -16,7 +16,8 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from scipy import stats
-from statsmodels.stats.diagnostic import acorr_breusch_godfrey, acorr_ljungbox, het_breuschpagan, het_goldfeldquandt, het_white, linear_reset
+from statsmodels.stats.diagnostic import (acorr_breusch_godfrey, acorr_ljungbox, breaks_cusumolsresid, het_breuschpagan, het_goldfeldquandt, het_white,
+                                          linear_reset)
 from statsmodels.stats.outliers_influence import OLSInfluence
 from statsmodels.stats.stattools import durbin_watson, jarque_bera
 from statsmodels.tsa.stattools import adfuller, coint, grangercausalitytests, kpss
@@ -372,6 +373,52 @@ def _bartlett(i: TestInputs) -> dict:
     return _res(s, p, _p_problem(p), details=[("tst.groupedBy", name), ("tst.groups", len(samples))], suggest=["ols:robust", "wls"])
 
 
+def _chow(i: TestInputs) -> dict:
+    o = i.ols()
+    n, k = o["n"], o["k"]
+    half = n // 2
+    if half <= k + 1 or n - half <= k + 1:
+        raise Unavailable("tst.fewRows", n=n)
+    X, y = o["X"], o["y"]
+
+    def rss(a, b):
+        beta = np.linalg.lstsq(X[a:b], y[a:b], rcond=None)[0]
+        resid = y[a:b] - X[a:b] @ beta
+        return float(resid @ resid)
+
+    pooled, first, second = rss(0, n), rss(0, half), rss(half, n)
+    f = ((pooled - first - second) / k) / ((first + second) / (n - 2 * k))
+    p = float(stats.f.sf(f, k, n - 2 * k))
+    return _res(f, p, _p_problem(p), details=[("tst.breakAfter", half), ("df", f"{k}, {n - 2 * k}")])
+
+
+def _cusum(i: TestInputs) -> dict:
+    o = i.ols()
+    stat, p, _ = breaks_cusumolsresid(o["resid"], ddof=o["k"])
+    return _res(stat, p, _p_problem(p), details=[("tst.lags", 0)][:0])
+
+
+def _vuong(i: TestInputs) -> dict:
+    from statsmodels.discrete.count_model import ZeroInflatedPoisson
+
+    y, _ = _count_model(i)
+    mat = i.matrix()
+    Xc, _ = scaled_design(mat["X"])
+    poisson = sm.Poisson(y, Xc).fit(disp=0, maxiter=200)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        zip_fit = ZeroInflatedPoisson(y, Xc, exog_infl=np.ones((len(y), 1)), inflation="logit").fit(method="bfgs", maxiter=3000, disp=0)
+    if not np.isfinite(zip_fit.llf):
+        raise Unavailable("tst.noConverge")
+    m = zip_fit.model.loglikeobs(zip_fit.params) - poisson.model.loglikeobs(poisson.params)
+    sd = float(np.std(m, ddof=1))
+    if sd == 0:
+        raise Unavailable("tst.noVariation")
+    v = float(np.sqrt(len(m)) * np.mean(m) / sd)
+    p = float(stats.norm.sf(v))
+    return _res(v, p, _p_problem(p), details=[("tst.llZip", float(zip_fit.llf)), ("tst.llPoisson", float(poisson.llf))], suggest=["zip", "zinb"])
+
+
 TESTS: list[TestDef] = [
     TestDef("bp", "heteroskedasticity", "model", _bp), TestDef("white", "heteroskedasticity", "model", _white),
     TestDef("gq", "heteroskedasticity", "model", _gq), TestDef("levene", "heteroskedasticity", "groups", _levene),
@@ -379,13 +426,13 @@ TESTS: list[TestDef] = [
     TestDef("jb", "normality", "model", _jb), TestDef("shapiro", "normality", "model", _shapiro),
     TestDef("dagostino", "normality", "series", _dagostino), TestDef("cook", "normality", "model", _cook),
     TestDef("dw", "autocorrelation", "model", _dw), TestDef("bg", "autocorrelation", "model", _bg), TestDef("ljung", "autocorrelation", "model", _ljung),
-    TestDef("reset", "specification", "model", _reset),
+    TestDef("reset", "specification", "model", _reset), TestDef("chow", "specification", "model", _chow), TestDef("cusum", "specification", "model", _cusum),
     TestDef("vif", "collinearity", "model", _vif),
     TestDef("adf", "stationarity", "series", _adf), TestDef("kpss", "stationarity", "series", _kpss),
     TestDef("coint", "stationarity", "pair", _coint), TestDef("granger", "stationarity", "pair", _granger),
     TestDef("hausman", "panel", "panel", _hausman), TestDef("poolability", "panel", "panel", _poolability),
     TestDef("dwh", "endogeneity", "iv", _dwh), TestDef("weak", "endogeneity", "iv", _weak), TestDef("sargan", "endogeneity", "iv", _sargan),
-    TestDef("overdispersion", "count", "count", _overdispersion), TestDef("zeroinfl", "count", "count", _zero_inflation),
+    TestDef("overdispersion", "count", "count", _overdispersion), TestDef("zeroinfl", "count", "count", _zero_inflation), TestDef("vuong", "count", "count", _vuong),
     TestDef("hosmer", "binary", "binary", _hosmer),
 ]
 BY_ID = {t.id: t for t in TESTS}
@@ -417,6 +464,9 @@ SPEC: dict[str, tuple[str, str, str]] = {
     "dwh": ("Wu–Hausman: add the first-stage residuals v̂ to the structural equation and test δ = 0", "F(r, n−k−r)", P_RULE),
     "weak": ("F = joint F test of the excluded instruments in the first-stage regression", "F(m, n−k−m)", "F < 10  ⇒  weak instruments"),
     "sargan": ("J = n·R²   (2SLS residuals û regressed on all exogenous variables and instruments)", "χ²(m − r)", P_RULE),
+    "chow": ("F = [(RSS_p − RSS₁ − RSS₂)/k] / [(RSS₁ + RSS₂)/(n − 2k)],   break after the middle observation of the (time-ordered) sample", "F(k, n−2k)", P_RULE),
+    "cusum": ("Sₙ = max_t |W(t)| / σ̂√n,   W(t) = Σ_{i≤t} eᵢ   (CUSUM of OLS residuals)", "Brownian-bridge sup distribution (Ploberger–Krämer)", P_RULE),
+    "vuong": ("V = √n · mean(mᵢ) / sd(mᵢ),   mᵢ = ln f_ZIP(yᵢ) − ln f_Poisson(yᵢ)", "N(0, 1), one-sided (raw statistic)", P_RULE + "   (V > 1.645 favours ZIP)"),
     "overdispersion": ("[(yᵢ − μ̂ᵢ)² − yᵢ] / μ̂ᵢ = α·μ̂ᵢ + uᵢ,   t = α̂ / se(α̂)   (H₁: Var(y) = μ + αμ²)", "N(0, 1), one-sided", P_RULE),
     "zeroinfl": ("z = ( n₀ − Σᵢ e^(−μ̂ᵢ) ) / √[ Σᵢ e^(−μ̂ᵢ)(1 − e^(−μ̂ᵢ)) ]", "N(0, 1), one-sided", P_RULE),
     "hosmer": ("Ĉ = Σ_g (O_g − n_g·π̄_g)² / [ n_g·π̄_g·(1 − π̄_g) ],   g = 10 risk groups", "χ²(g − 2)", P_RULE),

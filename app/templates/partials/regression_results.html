@@ -5,7 +5,7 @@
 {% set q = spec.query(run=spec.run) %}
 
 {% macro spec_inputs(spec) -%}
-  {% for key in ("y", "method", "entity", "cluster", "ia", "ib") %}{% if spec[key] %}<input type="hidden" name="{{ key }}" value="{{ spec[key] }}">{% endif %}{% endfor %}
+  {% for key in ("y", "method", "entity", "time", "weight", "cluster", "ia", "ib") %}{% if spec[key] %}<input type="hidden" name="{{ key }}" value="{{ spec[key] }}">{% endif %}{% endfor %}
   {% for key in ("x", "endog", "inst", "sq") %}{% for v in spec[key] %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endfor %}
   {% if spec.log %}<input type="hidden" name="log" value="1">{% endif %}
   {% if spec.robust is not none %}<input type="hidden" name="robust" value="{{ 1 if spec.robust else 0 }}">{% endif %}
@@ -78,11 +78,6 @@
     </div>
   </div>
   {{ export_slot("coefficients") }}
-  <div class="row between small">
-    <span class="muted">{{ t("honest.prompt") }}</span>
-    <button class="btn btn-outline btn-sm" type="button" hx-get="/d/{{ dataset.id }}/regression/honest?{{ spec.query(run=True) }}" hx-target="#honest-slot" hx-swap="innerHTML" hx-push-url="false">{{ t("honest.button") }}</button>
-  </div>
-  <div id="honest-slot"></div>
   <div class="table-wrap">
     <table class="table">
       <thead><tr>
@@ -115,9 +110,22 @@
         </tr>
         {% endfor %}
       </tbody>
-      <tfoot class="table-foot"><tr><td colspan="12">{{ t("reg.seUsed", se=se_description) }}{% if not penalized %} · * p&lt;0.05 · ** p&lt;0.01 · *** p&lt;0.001{% endif %}{% if has_effect %} · {{ t("note.ame") }}{% endif %}</td></tr></tfoot>
+      <tfoot class="table-foot"><tr><td colspan="12">{{ t("reg.seUsed", se=se_description) }}{% if not penalized %} · * p&lt;0.05 · ** p&lt;0.01 · *** p&lt;0.001{% endif %}{% if has_effect %} · {{ t("note.ameCount" if m.family == "count" else "note.ame") }}{% endif %}</td></tr></tfoot>
     </table>
   </div>
+  <div class="row between small">
+    <span class="muted">{{ t("honest.prompt") }}</span>
+    <button class="btn btn-outline btn-sm" type="button" hx-get="/d/{{ dataset.id }}/regression/honest?{{ spec.query(run=True) }}" hx-target="#honest-slot" hx-swap="innerHTML" hx-push-url="false">{{ t("honest.button") }}</button>
+  </div>
+  <div id="honest-slot"></div>
+  {% if m.cov %}
+  <div class="row between small">
+    <span class="muted">{{ t("post.prompt") }}</span>
+    <button class="btn btn-outline btn-sm" type="button" hx-get="/d/{{ dataset.id }}/regression/post?{{ spec.query(run=True) }}" hx-target="#post-slot" hx-swap="innerHTML" hx-push-url="false">{{ t("post.button") }}</button>
+  </div>
+  <div id="post-slot"></div>
+  {% endif %}
+
   {% if m.cutpoints %}<p class="muted small">cutpoints: {% for c in m.cutpoints %}<span class="num">{{ c|fmt }}</span>{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
   <form class="row" hx-post="{{ base }}/save" hx-target="#regression-area">
     {{ csrf() }}{{ spec_inputs(spec) }}
@@ -200,5 +208,14 @@
     </tbody>
     <tfoot class="table-foot"><tr><td colspan="{{ saved|length + 1 }}">{{ t("cmp.note") }}</td></tr></tfoot>
   </table></div>
+  {% if saved|length >= 2 %}
+  <form class="row wrap small" hx-get="{{ base }}/compare" hx-target="#compare-slot" hx-swap="innerHTML" hx-push-url="false">
+    <span class="muted">{{ t("cmp.compareTitle") }}</span>
+    <select class="select select-sm" name="a">{% for s in saved %}<option value="{{ s.label }}">({{ s.label }})</option>{% endfor %}</select>
+    <select class="select select-sm" name="b">{% for s in saved %}<option value="{{ s.label }}" {% if loop.index == 2 %}selected{% endif %}>({{ s.label }})</option>{% endfor %}</select>
+    <button class="btn btn-outline btn-sm" type="submit">{{ t("cmp.compareRun") }}</button>
+  </form>
+  <div id="compare-slot"></div>
+  {% endif %}
   {% else %}<p class="muted small">{{ t("hint.compare") }}</p>{% endif %}
 </section>

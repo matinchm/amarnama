@@ -1,7 +1,6 @@
 """The Monte Carlo framework keeps working: a tiny run end to end (5 replications), the report, and one known property."""
 
 import pandas as pd
-import pytest
 
 from research import dgp, report, run
 from research.strategies import run_all_strategies

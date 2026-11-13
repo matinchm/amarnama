@@ -4,7 +4,6 @@
 Metrics per (family, parameters, n, strategy): bias, RMSE, coverage of the 95 % interval, size and power of the t-test of the true
 value / of zero, share of replications with no interval, and (for S3/S4) the selection frequencies. `pretest_cost` = coverage(S5) - coverage(S3)."""
 
-import json
 import sys
 from pathlib import Path
 

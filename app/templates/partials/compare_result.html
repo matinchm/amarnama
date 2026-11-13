@@ -1,0 +1,20 @@
+{# Result of comparing two saved models. #}
+{% from "macros.html" import alert %}
+{% if error %}{{ alert(error, "warning") }}
+{% else %}
+{% set r = result %}
+<table class="table result-table" dir="ltr">
+  <thead><tr><th></th>{% for m in r.models %}<th class="num-col">({{ m.label }}) {{ t("method." ~ m.method) }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    <tr><th>log-likelihood</th>{% for m in r.models %}<td class="num-col mono">{{ m.logLik|fmt(6) }}</td>{% endfor %}</tr>
+    <tr><th>parameters</th>{% for m in r.models %}<td class="num-col mono">{{ m.k }}</td>{% endfor %}</tr>
+    <tr><th>AIC</th>{% for m in r.models %}<td class="num-col mono">{{ m.aic|fmt(6) }}{% if m.label == r.best_aic %} ✓{% endif %}</td>{% endfor %}</tr>
+    <tr><th>BIC</th>{% for m in r.models %}<td class="num-col mono">{{ m.bic|fmt(6) }}{% if m.label == r.best_bic %} ✓{% endif %}</td>{% endfor %}</tr>
+  </tbody>
+</table>
+{% if r.lr %}
+<p class="mono" dir="ltr">LR χ²({{ r.lr.df }}) = {{ r.lr.stat|fmt(5) }},  p = {{ r.lr.p|fmt_p }}</p>
+<p>{{ t("cmp.lrReject" if r.lr.p < 0.05 else "cmp.lrKeep", big=r.lr.unrestricted, small=r.lr.restricted) }}</p>
+<p class="muted small">{{ t("cmp.lrAssumption") }}</p>
+{% else %}<p class="muted small">{{ t("cmp.noLr") }}</p>{% endif %}
+{% endif %}

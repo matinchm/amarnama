@@ -92,7 +92,7 @@ def bootstrap_workflow(ds: TypedDataset, spec: ModelSpec, *, B: int = DEFAULT_B,
     draws: dict[str, list[float]] = {name: [] for name in original["coef"]}
     methods: list[str] = []
     failed = 0
-    for b in range(B):
+    for _ in range(B):
         sample, sample_spec = resample(ds, spec, rng)
         sample_ds = type_dataset(sample, dataset_id=f"{ds.dataset_id}#boot", version=ds.version, name=ds.name, is_sample=False, overrides=overrides)
         try:

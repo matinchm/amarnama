@@ -20,6 +20,7 @@ class Context:
     warnings: list[dict] = field(default_factory=list)
     clusters: np.ndarray | None = None    # cluster index per row (OLS clustered errors)
     entities: np.ndarray | None = None    # panel unit per row (fixed effects)
+    weights: np.ndarray | None = None     # sampling weights per row (probability weights)
     time_rank: np.ndarray | None = None   # period code per row (0 = earliest) when a time variable was given
     instruments: np.ndarray | None = None # IV: excluded instruments (n × q)
     instrument_names: list[str] = field(default_factory=list)
@@ -81,3 +82,13 @@ def thin(values, limit: int = 1500) -> list[float]:
 def information(llf: float, parameters: int, n: int) -> dict:
     """Log-likelihood, AIC and BIC (parameters = estimated coefficients, the Stata convention)."""
     return {"logLik": float(llf), "aic": float(-2 * llf + 2 * parameters), "bic": float(-2 * llf + parameters * np.log(n))}
+
+
+def attach_cov(output: dict, rows: list[dict], cov) -> dict:
+    """Store the coefficient covariance matrix with the names of its axes (for Wald tests and predictions after estimation).
+    Only kept when its size matches the coefficient rows; the engine turns it into JSON-safe lists."""
+    cov = np.asarray(cov, dtype=float)
+    if cov.ndim == 2 and cov.shape[0] == cov.shape[1] == len(rows):
+        output["_cov"] = cov
+        output["_cov_names"] = [r["name"] if r["meta"] else "_cons" for r in rows]
+    return output

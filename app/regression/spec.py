@@ -20,6 +20,7 @@ class ModelSpec(BaseModel):
     robust: bool | None = None                           # None = automatic: OLS uses robust errors from 50 observations
     tau: float = 0.5
     entity: str | None = None                             # fixed effects: panel unit
+    weight: str | None = None                             # sampling (probability) weight column
     time: str | None = None                               # time variable: sorts rows for time-series and panel models
     cluster: str | None = None                            # OLS: cluster standard errors by
     endog: list[str] = Field(default_factory=list)        # IV: endogenous predictors
@@ -44,7 +45,7 @@ class ModelSpec(BaseModel):
     def blank_int_is_none(cls, value):
         return None if value in ("", None) else value
 
-    @field_validator("y", "method", "entity", "time", "cluster", "ia", "ib", mode="before")
+    @field_validator("y", "method", "entity", "time", "weight", "cluster", "ia", "ib", mode="before")
     @classmethod
     def blank_is_none(cls, value):
         return value or None

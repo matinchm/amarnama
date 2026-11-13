@@ -150,7 +150,7 @@ def fit_var(ctx: Context) -> dict:
 # ------------------------------------------------------------------ ARDL and its error-correction form
 
 def _ardl(ctx: Context):
-    from statsmodels.tsa.ardl import ARDL, ardl_select_order
+    from statsmodels.tsa.ardl import ardl_select_order
 
     names = [p["name"] for p in ctx.predictors]
     exog = pd.DataFrame(ctx.X, columns=[f"x{j}" for j in range(len(names))])

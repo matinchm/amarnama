@@ -15,18 +15,25 @@ from statsmodels.discrete.discrete_model import GeneralizedPoisson
 from statsmodels.othermod.betareg import BetaModel
 
 from app.regression.diagnostics import message
-from app.regression.estimators.common import Context, information, rows_from_arrays, scaled_design, thin
+from app.regression.estimators.common import Context, attach_cov, information, rows_from_arrays, scaled_design, thin
 from app.regression.estimators.likelihood import _attach_vif, _fit
 from app.regression.estimators.linear import _attach_vif as _attach_vif_linear
 
 Z95 = stats.norm.ppf(0.975)
 
 
-def _linear_output(ctx: Context, rows: list[dict], *, fit: dict, se_type: str, fitted, resid, robust: bool = False, **more) -> dict:
+def _linear_output(ctx: Context, rows: list[dict], *, fit: dict, se_type: str, fitted, resid, robust: bool = False, cov=None, **more) -> dict:
     _attach_vif_linear(rows, ctx.X, ctx.warnings)
     fit = {"rmse": float(np.sqrt(np.mean(np.asarray(resid) ** 2))), **fit}
-    return {"rows": rows, "se_type": se_type, "robust": robust, "fit": fit,
-            "plot": {"actual": thin(np.asarray(fitted) + np.asarray(resid)), "fitted": thin(fitted), "resid": thin(resid)}, **more}
+    out = {"rows": rows, "se_type": se_type, "robust": robust, "fit": fit,
+           "plot": {"actual": thin(np.asarray(fitted) + np.asarray(resid)), "fitted": thin(fitted), "resid": thin(resid)}, **more}
+    return attach_cov(out, rows, cov) if cov is not None else out
+
+
+def _cov_of(result, scale: np.ndarray, offset: int = 0) -> np.ndarray:
+    """Covariance of the first len(scale) coefficients of a statsmodels result, mapped back to the original units."""
+    k = len(scale)
+    return np.asarray(result.cov_params())[offset:offset + k, offset:offset + k] / np.outer(scale, scale)
 
 
 def _scaled_rows(ctx: Context, result, scale: np.ndarray, *, z: bool = False) -> list[dict]:
@@ -62,7 +69,7 @@ def fit_wls(ctx: Context) -> dict:
     rows = _scaled_rows(ctx, result, scale)
     fitted = np.asarray(result.fittedvalues)
     return _linear_output(ctx, rows, fit={"r2": float(result.rsquared), "adj": float(result.rsquared_adj), **information(result.llf, X.shape[1], ctx.n)},
-                          se_type="classic", fitted=fitted, resid=ctx.y - fitted)
+                          se_type="classic", fitted=fitted, resid=ctx.y - fitted, cov=_cov_of(result, scale))
 
 
 def fit_olshac(ctx: Context) -> dict:
@@ -73,7 +80,7 @@ def fit_olshac(ctx: Context) -> dict:
     rows = _scaled_rows(ctx, result, scale)
     fitted = np.asarray(result.fittedvalues)
     return _linear_output(ctx, rows, fit={"r2": float(result.rsquared), "adj": float(result.rsquared_adj), "lags": lags, **information(result.llf, X.shape[1], ctx.n)},
-                          se_type="hac", fitted=fitted, resid=ctx.y - fitted, robust=True)
+                          se_type="hac", fitted=fitted, resid=ctx.y - fitted, robust=True, cov=_cov_of(result, scale))
 
 
 def fit_glsar(ctx: Context) -> dict:
@@ -85,7 +92,7 @@ def fit_glsar(ctx: Context) -> dict:
     rows = _scaled_rows(ctx, result, scale)
     fitted = np.asarray(X @ np.asarray(result.params))
     return _linear_output(ctx, rows, fit={"r2": float(result.rsquared), "adj": float(result.rsquared_adj), "rho": rho, **information(result.llf, X.shape[1], ctx.n)},
-                          se_type="classic", fitted=fitted, resid=ctx.y - fitted)
+                          se_type="classic", fitted=fitted, resid=ctx.y - fitted, cov=_cov_of(result, scale))
 
 
 def fit_rlm(ctx: Context) -> dict:
@@ -94,7 +101,7 @@ def fit_rlm(ctx: Context) -> dict:
     result = sm.RLM(ctx.y, X, M=sm.robust.norms.HuberT()).fit()
     rows = _scaled_rows(ctx, result, scale, z=True)
     fitted = np.asarray(result.fittedvalues)
-    return _linear_output(ctx, rows, fit={"r2": _corr2(ctx.y, fitted), "scale": float(result.scale)}, se_type="classic", fitted=fitted, resid=ctx.y - fitted)
+    return _linear_output(ctx, rows, fit={"r2": _corr2(ctx.y, fitted), "scale": float(result.scale)}, se_type="classic", fitted=fitted, resid=ctx.y - fitted, cov=_cov_of(result, scale))
 
 
 # ------------------------------------------------------------------ GLMs and limited outcomes
@@ -109,7 +116,7 @@ def fit_glm_log(ctx: Context, kind: str) -> dict:
     deviance_r2 = 1 - float(result.deviance) / float(result.null_deviance) if result.null_deviance else 0.0
     ctx.warnings.append(message("warn.logLink"))
     return _linear_output(ctx, rows, fit={"r2": deviance_r2, **information(result.llf, X.shape[1], ctx.n)}, se_type="robust" if ctx.spec.robust else "classic",
-                          fitted=fitted, resid=ctx.y - fitted, robust=ctx.spec.robust, log=True)
+                          fitted=fitted, resid=ctx.y - fitted, robust=ctx.spec.robust, log=True, cov=_cov_of(result, scale))
 
 
 def fit_fractional(ctx: Context) -> dict:
@@ -118,7 +125,7 @@ def fit_fractional(ctx: Context) -> dict:
     result = sm.GLM(ctx.y, X, family=sm.families.Binomial()).fit(cov_type="HC1", maxiter=200)
     rows = _scaled_rows(ctx, result, scale, z=True)
     fitted = np.asarray(result.mu)
-    return _linear_output(ctx, rows, fit={"r2": _corr2(ctx.y, fitted)}, se_type="robust", fitted=fitted, resid=ctx.y - fitted, robust=True)
+    return _linear_output(ctx, rows, fit={"r2": _corr2(ctx.y, fitted)}, se_type="robust", fitted=fitted, resid=ctx.y - fitted, robust=True, cov=_cov_of(result, scale))
 
 
 def fit_beta(ctx: Context) -> dict:
@@ -128,7 +135,7 @@ def fit_beta(ctx: Context) -> dict:
         return {"error": message("err.noConverge")}
     rows = _scaled_rows(ctx, result, scale, z=True)
     fitted = np.asarray(result.predict())
-    return _linear_output(ctx, rows, fit={"r2": _corr2(ctx.y, fitted), **information(result.llf, X.shape[1] + 1, ctx.n)}, se_type="classic", fitted=fitted, resid=ctx.y - fitted)
+    return _linear_output(ctx, rows, fit={"r2": _corr2(ctx.y, fitted), **information(result.llf, X.shape[1] + 1, ctx.n)}, se_type="classic", fitted=fitted, resid=ctx.y - fitted, cov=_cov_of(result, scale))
 
 
 class _Tobit(GenericLikelihoodModel):
@@ -170,7 +177,7 @@ def fit_tobit(ctx: Context) -> dict:
     fitted = np.asarray(X @ np.asarray(result.params)[:k])
     ctx.warnings.append(message("warn.tobit", share=f"{100 * share:.0f}", limit=f"{left:g}"))
     fit = {"r2": _corr2(ctx.y, fitted), "sigma": float(np.exp(result.params[-1])), "censored": share, **information(result.llf, k + 1, ctx.n)}
-    return _linear_output(ctx, rows, fit=fit, se_type="classic", fitted=fitted, resid=ctx.y - fitted)
+    return _linear_output(ctx, rows, fit=fit, se_type="classic", fitted=fitted, resid=ctx.y - fitted, cov=_cov_of(result, scale))
 
 
 # ------------------------------------------------------------------ panel data (linearmodels)
@@ -206,8 +213,8 @@ def _panel_result(ctx: Context, result, r2: float, extra: dict, *, constant: boo
     if len(fitted) != len(resid):                       # between effects / first differences: residuals live at another level
         resid = ctx.y - fitted[: len(ctx.y)] if len(fitted) >= len(ctx.y) else resid
         fitted = fitted[: len(resid)]
-    return {"rows": rows, "se_type": "cluster", "dropped": dropped, "fit": {"r2": r2, "rmse": rmse, **extra},
-            "plot": {"actual": thin(fitted + resid), "fitted": thin(fitted), "resid": thin(resid)}}
+    return attach_cov({"rows": rows, "se_type": "cluster", "dropped": dropped, "fit": {"r2": r2, "rmse": rmse, **extra},
+                       "plot": {"actual": thin(fitted + resid), "fitted": thin(fitted), "resid": thin(resid)}}, rows, result.cov.loc[order, order].to_numpy())
 
 
 def fit_random_effects(ctx: Context) -> dict:
@@ -254,6 +261,9 @@ def fit_cloglog(ctx: Context) -> dict:
     rows = _scaled_rows(ctx, result, scale, z=True)
     _attach_vif(rows, ctx.X, ctx.warnings)
     mu = np.asarray(result.mu)
+    slope = float(np.mean(-np.log1p(-np.clip(mu, 0, 1 - 1e-12)) * (1 - mu)))        # dp/d(eta) = -(1-p)ln(1-p), averaged over rows
+    for row in (r for r in rows if r["meta"]):
+        row["effect"] = float(row["b"] * slope)
     llf, llnull = float(result.llf), float(result.llnull)
     lr = 2 * (llf - llnull)
     df = X.shape[1] - 1
@@ -262,8 +272,8 @@ def fit_cloglog(ctx: Context) -> dict:
     step = max(1, len(fpr) // 150)
     fit.update(acc=float(np.mean((mu >= 0.5) == ctx.y)), base=max(events, ctx.n - events) / ctx.n, auc=float(roc_auc_score(ctx.y, mu)),
                events=int(events), nonEvents=int(ctx.n - events))
-    return {"rows": rows, "se_type": "classic", "ratio_label": None, "fit": fit,
-            "roc": [[float(a), float(b)] for a, b in zip(fpr[::step], tpr[::step], strict=True)] + [[1.0, 1.0]]}
+    return attach_cov({"rows": rows, "se_type": "classic", "ratio_label": None, "fit": fit,
+                       "roc": [[float(a), float(b)] for a, b in zip(fpr[::step], tpr[::step], strict=True)] + [[1.0, 1.0]]}, rows, _cov_of(result, scale))
 
 
 def _fit_glm_binomial(ctx: Context, X: np.ndarray):
@@ -313,4 +323,4 @@ def fit_count_extra(ctx: Context, kind: str) -> dict:
         fit["alpha"] = float(np.asarray(result.params)[-1])
     if offset:
         ctx.warnings.append(message("warn.zeroInflation"))
-    return {"rows": rows, "se_type": "classic", "ratio_label": "IRR", "fit": fit}
+    return attach_cov({"rows": rows, "se_type": "classic", "ratio_label": "IRR", "fit": fit}, rows, _cov_of(result, scale, offset))

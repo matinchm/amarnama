@@ -116,6 +116,7 @@ ENTITY_METHODS = frozenset({"fe", "re", "be", "fd"})
 # methods whose result depends on the order of the rows: without a time variable the stored order is assumed to be time order
 ORDER_METHODS = frozenset({"olshac", "glsar", "fd", "arima", "var", "ardl", "ecm"})
 TIME_SERIES_METHODS = frozenset({"arima", "var", "ardl", "ecm"})
+WEIGHT_METHODS = frozenset({"ols", "logit", "probit", "poisson"})      # methods that accept a sampling-weight column
 IV_METHODS = frozenset({"iv", "liml", "gmm"})
 # the outcome can be log-transformed for these (a log link or a bounded outcome already handles scale)
 LOG_METHODS = frozenset({"ols", "wls", "olshac", "glsar", "quantile", "rlm", "fe", "re", "be", "fd", "iv", "liml", "gmm", "lasso", "ridge", "enet", "arima", "ardl", "ecm"})

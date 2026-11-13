@@ -72,7 +72,6 @@ def session_user_id(request: Request) -> uuid.UUID | None:
 
 async def current_user(request: Request, session: AsyncSession = Depends(get_session)):
     """Dependency: the signed-in user, or AuthenticationError (rendered as a redirect to login)."""
-    from app.users.models import User
     from app.users.repository import UserRepository   # local import: users depends on core, not the reverse
 
     repo = UserRepository(session)

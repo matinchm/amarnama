@@ -16,7 +16,7 @@ except ImportError:                           # pragma: no cover
         pass
 
 from app.regression.diagnostics import MIN_ROWS_PER_PREDICTOR, VIF_LIMIT, joint_tests, message, vif
-from app.regression.estimators.common import Context, coefficient_row, information, rows_from_arrays, scaled_design
+from app.regression.estimators.common import Context, attach_cov, coefficient_row, information, rows_from_arrays, scaled_design
 
 Z95 = stats.norm.ppf(0.975)
 
@@ -78,6 +78,7 @@ def fit_glm(ctx: Context, family: str) -> dict:
     output = {"rows": rows, "se_type": "robust" if ctx.spec.robust else "classic", "robust": ctx.spec.robust,
               "ratio_label": "OR" if family == "logit" else None if binary else "IRR", "fit": fit,
               "joint_tests": joint_tests(ctx.predictors, ctx.column_types, params, cov, 1, None)}
+    attach_cov(output, rows, cov)
 
     mu = np.asarray(result.predict())
     if binary:
@@ -97,6 +98,8 @@ def fit_glm(ctx: Context, family: str) -> dict:
     else:
         dispersion = float(np.sum((ctx.y - mu) ** 2 / np.maximum(mu, 1e-12)) / (ctx.n - k))
         fit["dispersion"] = dispersion
+        for row in (r for r in rows if r["meta"]):                       # average marginal effect on the expected count: b * mean(mu)
+            row["effect"] = float(row["b"] * np.mean(mu))
         if family == "poisson" and dispersion > 1.5:
             ctx.warnings.append(message("warn.overdispersion", ratio=f"{dispersion:.2f}"))
         if family == "negbin":

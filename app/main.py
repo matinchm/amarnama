@@ -24,6 +24,7 @@ from app.datasets.views import router as datasets_router
 from app.hypothesis.views import router as tests_router
 from app.exports.views import router as exports_router
 from app.projects.views import router as projects_router
+from app.regression.post_views import router as post_router
 from app.regression.views import router as regression_router
 from app.users.views import router as users_router
 
@@ -70,7 +71,7 @@ async def language_middleware(request: Request, call_next):
         current_language.reset(token)
 
 
-for router in (projects_router, workspace_router, datasets_router, tests_router, regression_router, exports_router):
+for router in (projects_router, workspace_router, datasets_router, tests_router, regression_router, post_router, exports_router):
     app.include_router(router)
 
 if settings.AUTH_ENABLED:

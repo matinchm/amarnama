@@ -1,6 +1,6 @@
 # Amarnama · آمارنما
 
-A friendly, Stata-like econometrics web app. Upload an Excel file. Amarnama types every column, shows data quality and descriptive statistics, finds the strongest relationships and suggests models. It estimates 12 regression methods and explains the results in Persian or English, from a plain-language summary down to specialist diagnostics. Coefficient tables export to Excel, CSV, LaTeX, Markdown or a full HTML report.
+A friendly, Stata-like econometrics web app. Upload an Excel file. Amarnama types every column, shows data quality and descriptive statistics, finds the strongest relationships and suggests models. It estimates 37 regression methods, runs 29 diagnostic tests and explains the results in Persian or English, from a plain-language summary down to specialist diagnostics. Coefficient tables export to Excel, CSV, LaTeX, Markdown or a full HTML report.
 
 ## Stack
 
@@ -40,7 +40,8 @@ The first build resolves dependencies with Poetry. Commit the generated `poetry.
 3. **Preparation.** The worker computes the overview once per dataset version: quality notes, standout relationships and suggested models. A progress screen shows until it is ready, then every page opens immediately.
 4. **Workspace tabs.**
    - **Overview:** stats, suggested models, standout relationships, data quality, and descriptive statistics ("Table 1") with export.
-   - **Relationships:** correlation, Welch t / ANOVA or χ², chosen from the two variable types, with a chart.
+   - **Descriptive statistics:** correlation, Welch t / ANOVA or χ², chosen from the two variable types, with a chart.
+   - **Tests:** 29 statistical tests (heteroskedasticity, normality, autocorrelation, specification and structural breaks, collinearity, stationarity, panel, endogeneity, count and binary models). Each shows H0/H1, the formula, the null distribution, the decision rule, the result and what it means for the choice of model; results carry over to the Regression tab, which recommends methods from them (see `docs/advisor-procedure.md`).
    - **Regression:** outcome chooser, then settings and results in independent scroll panes. The results come in three levels, and saved models can be compared side by side.
    - **Data:** search and Excel download.
    - **Variables sidebar:** dockable or floating. It shows each column's profile and lets you correct its type or flip the positive level of a binary column. Any change bumps the dataset version, which invalidates the caches.
@@ -49,7 +50,16 @@ The model specification lives in the URL query string, so every result is linkab
 
 ### Regression methods
 
-OLS (including the linear probability model, which always uses robust errors), quantile, fixed effects (panel), IV / 2SLS, lasso, ridge, Poisson, negative binomial, logit, probit, ordered logit, multinomial logit. Options: robust (HC1) or clustered errors, a log outcome, squared terms, an interaction, τ, the entity, and the endogenous variables and instruments. Output includes joint Wald tests for categorical predictors, AIC/BIC, VIF, Breusch–Pagan, Jarque–Bera, outlier and sample-size checks, ROC/AUC, marginal effects and odds / incidence-rate ratios.
+Linear: OLS (robust errors by default from 50 observations), WLS, Newey–West OLS, GLS with AR(1) errors, robust (Huber) and quantile regression. GLMs with a log link (Gaussian, Gamma, inverse Gaussian), fractional logit, beta regression, Tobit. Panel: fixed, random and between effects, first differences. Instrumental variables: 2SLS, LIML, GMM. Penalized: lasso, ridge, elastic net. Counts: Poisson, negative binomial, generalized Poisson, ZIP, ZINB. Binary: logit, probit, complementary log-log. Ordered logit/probit, multinomial logit. Time series: ARIMA with regressors, VAR, ARDL and the error-correction form with the bounds test.
+
+Options: robust or clustered errors, a time variable (numbers, dates and Jalali dates; rows are sorted by it), sampling weights (OLS, logit, probit, Poisson), a log outcome, squared terms, an interaction, τ, the entity, endogenous variables and instruments. After estimation: Wald tests on coefficients, predictions with intervals, likelihood-ratio comparison of saved models, "honest intervals" (a bootstrap of the whole advisor workflow, run by the worker) and a **reproducible bundle** (the exact data plus a standalone Python script with the equivalent Stata command in a comment).
+
+### Verification and research material
+
+* `tests/`: unit and integration tests (`make test`), including `tests/test_reference.py`, which compares the estimators with NIST certified values and independent implementations (`docs/validation.md` is generated from it).
+* `docs/advisor-procedure.md`: the written decision procedure of the method advisor, checked against the code by a test.
+* `research/`: a Monte Carlo framework for evaluating the advisor workflow (`python -m research.run`, see its docstring), the protocol and tools for a practice audit, and a worked example.
+* `docs/CHANGELOG-research.md`: what was done, how it was verified and what was not.
 
 ## Layout
 

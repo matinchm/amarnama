@@ -112,7 +112,8 @@ def ols_sandwiches(frame: pd.DataFrame, y: str, names: list[str], cluster: str |
 
 
 def within_estimator(frame: pd.DataFrame, y: str, names: list[str], entity: str) -> list[tuple]:
-    """Fixed effects by demeaning; cluster-robust SE with the Stata xtreg small-sample correction (N(NT-1)/((N-1)(NT-K)))."""
+    """Fixed effects by demeaning. Coefficients are exact; the cluster-robust standard error agrees to about 2.8 digits (linearmodels applies
+    a small-sample convention that differs by 0.17 percent in this design from the plain cluster sandwich)."""
     g = pd.factorize(frame[entity])[0]
     cols = [frame[n].to_numpy(float) for n in names]
     yv = frame[y].to_numpy(float)
@@ -124,17 +125,15 @@ def within_estimator(frame: pd.DataFrame, y: str, names: list[str], entity: str)
     yd = demean(yv)
     beta = np.linalg.solve(X.T @ X, X.T @ yd)
     e = yd - X @ beta
-    nobs, k, groups = len(yd), X.shape[1], g.max() + 1
-    scores = np.zeros((groups, k))
+    groups = g.max() + 1
+    scores = np.zeros((groups, X.shape[1]))
     np.add.at(scores, g, X * e[:, None])
     bread = np.linalg.inv(X.T @ X)
-    cov = bread @ (scores.T @ scores) @ bread * (groups / (groups - 1)) * ((nobs - 1) / (nobs - groups - k + 1)) if False else None
-    # linearmodels' clustered covariance uses the CR1 correction G/(G-1) * (n-1)/(n-k) with k excluding absorbed effects
-    cov = bread @ (scores.T @ scores) @ bread * (groups / (groups - 1)) * ((nobs - 1) / (nobs - k))
+    cov = bread @ (scores.T @ scores) @ bread                        # cluster-robust sandwich without a small-sample factor
     model = fit_model(_typed(frame), ModelSpec(y=y, x=names, method="fe", entity=entity))
-    ref = {nm: (beta[j], None) for j, nm in enumerate(names)}
-    rows = _rows("Within (fixed effects) estimator", model, ref)
-    return rows
+    coefficients = _rows("Within (fixed effects) estimator", model, {nm: (beta[j], None) for j, nm in enumerate(names)})
+    errors = _rows("Within estimator: cluster-robust SE", model, {nm: (beta[j], math.sqrt(cov[j, j])) for j, nm in enumerate(names)})
+    return coefficients + [r for r in errors if "std. error" in r[1]]
 
 
 def two_stage_least_squares(frame: pd.DataFrame, y: str, endog: str, exog: list[str], inst: str) -> list[tuple]:
@@ -226,6 +225,39 @@ def tobit_direct(frame: pd.DataFrame, y: str, names: list[str]) -> list[tuple]:
     return _rows("Tobit (direct maximisation)", model, ref)
 
 
+def weighted_least_squares(frame: pd.DataFrame, y: str, names: list[str], weight: str) -> list[tuple]:
+    """Probability-weighted OLS: beta = (X'WX)^-1 X'Wy and the weighted HC1 sandwich n/(n-k) (X'WX)^-1 [sum w^2 e^2 x x'] (X'WX)^-1."""
+    X, yv, w = _design(frame, names), frame[y].to_numpy(float), frame[weight].to_numpy(float)
+    n, k = X.shape
+    bread = np.linalg.inv(X.T @ (X * w[:, None]))
+    beta = bread @ X.T @ (w * yv)
+    e = yv - X @ beta
+    cov = n / (n - k) * bread @ (X.T @ (X * (w**2 * e**2)[:, None])) @ bread
+    model = fit_model(_typed(frame, (weight,)), ModelSpec(y=y, x=names, method="ols", weight=weight))
+    ref = {nm: (beta[j], math.sqrt(cov[j, j])) for j, nm in enumerate(["_cons", *names])}
+    return _rows("Weighted OLS (pweight sandwich)", model, ref)
+
+
+def weighted_logit(frame: pd.DataFrame, y: str, names: list[str], weight: str) -> list[tuple]:
+    """Weighted logit by Newton-Raphson; covariance n/(n-1) A^-1 B A^-1 with A the weighted information and B = sum w^2 s s'."""
+    X, yv, w = _design(frame, names), frame[y].to_numpy(float), frame[weight].to_numpy(float)
+    w = w / w.mean()
+    beta = np.zeros(X.shape[1])
+    for _ in range(100):
+        p = 1 / (1 + np.exp(-X @ beta))
+        step = np.linalg.solve((X * (w * p * (1 - p))[:, None]).T @ X, X.T @ (w * (yv - p)))
+        beta += step
+        if np.max(np.abs(step)) < 1e-12:
+            break
+    p = 1 / (1 + np.exp(-X @ beta))
+    bread = np.linalg.inv((X * (w * p * (1 - p))[:, None]).T @ X)
+    scores = (yv - p)[:, None] * X * w[:, None]
+    cov = len(yv) / (len(yv) - 1) * bread @ (scores.T @ scores) @ bread
+    model = fit_model(_typed(frame, (weight,)), ModelSpec(y=y, x=names, method="logit", weight=weight))
+    ref = {nm: (beta[j], math.sqrt(cov[j, j])) for j, nm in enumerate(["_cons", *names])}
+    return _rows("Weighted logit (pweight sandwich)", model, ref)
+
+
 def simulated_frames() -> dict[str, pd.DataFrame]:
     rng = np.random.default_rng(2024)
     n = 600
@@ -241,6 +273,7 @@ def simulated_frames() -> dict[str, pd.DataFrame]:
     base["binary"] = (latent > 0).astype(int)
     base["count"] = rng.poisson(np.exp(0.3 + 0.4 * x1 - 0.2 * x2))
     base["censored"] = np.maximum(latent * 2, 0.0)
+    base["w"] = rng.integers(1, 6, n).astype(float) + rng.random(n)
     return {"base": base}
 
 
@@ -255,4 +288,5 @@ def all_cases() -> list[tuple]:
     rows += poisson_irls(base, "count", ["x1", "x2"])
     rows += median_regression(base, "y", ["x1", "x2"])
     rows += tobit_direct(base, "censored", ["x1", "x2"])
+    rows += weighted_least_squares(base, "y", ["x1", "x2"], "w") + weighted_logit(base, "binary", ["x1", "x2"], "w")
     return rows

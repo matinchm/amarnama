@@ -48,7 +48,7 @@ def snapshot_of(result: dict, label: str, decisions: dict | None = None) -> dict
     return {
         "label": label, "method": result["method"], "outcome": result["y"]["name"], "n": result["n"],
         "se_type": result["se_type"], "cluster": result.get("cluster"),
-        "fit": {k: fit.get(k) for k in ("r2", "pseudo", "aic", "bic")}, "rows": rows, "decisions": decisions,
+        "fit": {k: fit.get(k) for k in ("r2", "pseudo", "aic", "bic", "logLik")}, "rows": rows, "decisions": decisions,
     }
 
 
