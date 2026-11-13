@@ -20,6 +20,7 @@ class Context:
     warnings: list[dict] = field(default_factory=list)
     clusters: np.ndarray | None = None    # cluster index per row (OLS clustered errors)
     entities: np.ndarray | None = None    # panel unit per row (fixed effects)
+    time_rank: np.ndarray | None = None   # period code per row (0 = earliest) when a time variable was given
     instruments: np.ndarray | None = None # IV: excluded instruments (n × q)
     instrument_names: list[str] = field(default_factory=list)
 

@@ -59,7 +59,10 @@ def dependent_columns(matrix: np.ndarray) -> list[int]:
     kept, dependent = [0], []
     for j in range(matrix.shape[1]):
         candidate = r[:, [*kept, j + 1]]
-        if np.linalg.matrix_rank(candidate, tol=1e-8 * np.sqrt(n)) < candidate.shape[1]:
+        singular = np.linalg.svd(candidate, compute_uv=False)
+        # exact collinearity leaves a singular value at machine precision; merely strong collinearity (the classic Longley
+        # data, polynomial terms) must stay in the model, so the cut-off is far below 1e-8
+        if singular[-1] < 1e-11 * singular[0]:
             dependent.append(j)
         else:
             kept.append(j + 1)

@@ -22,7 +22,7 @@
     <div class="chips">
       {% for c in predictors %}<label class="chip predictor-chip"><input type="checkbox" name="x" value="{{ c.name }}" {% if c.name in spec.x %}checked{% endif %}><bdi>{{ c.name }}</bdi></label>{% endfor %}
     </div></div>
-  <details class="disclosure" {% if spec.entity or spec.endog or spec.inst or var %}open{% endif %}>
+  <details class="disclosure" {% if spec.entity or spec.time or spec.endog or spec.inst or var %}open{% endif %}>
     <summary>{{ t("tst.moreSetup") }}</summary>
     <div class="disclosure-body stack">
       <label class="field"><span class="label">{{ t("tst.seriesVar") }}</span>
@@ -30,6 +30,11 @@
           <option value="">{{ t("tst.sameAsOutcome") }}</option>
           {% for c in numeric_columns %}<option value="{{ c.name }}" {% if var == c.name %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
         </select><span class="muted small">{{ t("tst.seriesHelp") }}</span></label>
+      <label class="field"><span class="label">{{ t("reg.time") }}</span>
+        <select class="select select-sm" name="time">
+          <option value="">{{ t("reg.none") }}</option>
+          {% for c in time_columns %}<option value="{{ c.name }}" {% if c.name == spec.time %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select><span class="muted small">{{ t("tst.timeHelp") }}</span></label>
       <label class="field"><span class="label">{{ t("opt.entity") }}</span>
         <select class="select select-sm" name="entity">
           <option value="">{{ t("reg.none") }}</option>
@@ -43,7 +48,7 @@
     </div>
   </details>
   <div class="row between">
-    <span class="muted small">{% if ran_all %}{{ t("tst.ranAll", seconds=seconds) }}{% else %}{{ t("tst.runHint") }}{% endif %}</span>
+    <span class="muted small">{% if ran_all %}{{ t("tst.ranAll", seconds=seconds) }}<br>{{ t("tst.multiNote", count=n_tests, expected=expected_false) }}{% else %}{{ t("tst.runHint") }}{% endif %}</span>
     <button class="btn btn-primary btn-sm" type="button" hx-get="{{ base }}/run-all?{{ query }}" hx-target="#tests-area" hx-swap="innerHTML" hx-push-url="false" hx-indicator="#tests-area">{{ t("tst.runAll") }}</button>
   </div>
 </form>

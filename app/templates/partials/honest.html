@@ -1,0 +1,27 @@
+{# Honest intervals: the whole advisor workflow bootstrapped. Polls while the worker computes. #}
+{% from "macros.html" import alert, computing %}
+{% set url = "/d/" ~ dataset.id ~ "/regression/honest?" ~ query ~ "&b=" ~ boots %}
+{% if error %}
+  {{ alert(error, "destructive") }}
+{% elif not result %}
+  <div class="card" hx-get="{{ url }}" hx-trigger="load delay:3s" hx-target="#honest-slot" hx-swap="innerHTML" hx-push-url="false">{{ computing(t("honest.computing", b=boots)) }}</div>
+{% else %}
+<section class="card stack">
+  <div class="card-header flush"><div><h2 class="card-title">{{ t("honest.title") }}</h2><p class="card-description">{{ t("honest.help") }}</p></div></div>
+  <p class="muted small">{{ t("honest.summary", b=result.B, ok=result.ok, failed=result.failed, method=t("method." ~ result.original_method.split("+")[0])) }}</p>
+  <div class="table-wrap"><table class="table" dir="ltr">
+    <thead><tr><th>{{ t("col.variable") }}</th><th class="num-col">{{ t("honest.estimate") }}</th><th class="num-col">{{ t("honest.modelSe") }}</th><th class="num-col">{{ t("honest.bootSe") }}</th><th class="num-col">{{ t("honest.percentile") }}</th><th class="num-col">{{ t("honest.basic") }}</th></tr></thead>
+    <tbody>{% for name, c in result.coefficients.items() %}
+      <tr><td><bdi>{{ name }}</bdi></td><td class="num-col mono">{{ c.estimate|fmt(4) }}</td><td class="num-col mono">{{ c.model_se|fmt(4) }}</td><td class="num-col mono">{{ c.boot_se|fmt(4) }}</td>
+        <td class="num-col mono">[{{ c.percentile[0]|fmt(4) }}, {{ c.percentile[1]|fmt(4) }}]</td><td class="num-col mono">[{{ c.basic[0]|fmt(4) }}, {{ c.basic[1]|fmt(4) }}]</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <div class="stack"><span class="label flush">{{ t("honest.selection") }}</span>
+    {% for s in result.selection %}
+    <div class="row between nowrap small"><span>{{ s.method }}</span><span class="mono">{{ (s.share * 100)|round(1) }}%</span></div>
+    <div class="matter-meter"><i class="is-up" style="width:{{ (s.share * 100)|round(1) }}%"></i></div>
+    {% endfor %}
+  </div>
+  <p class="muted small">{{ t("honest.caveat") }}</p>
+</section>
+{% endif %}

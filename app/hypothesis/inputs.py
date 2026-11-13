@@ -6,7 +6,9 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
+from app.datasets.timeaxis import time_values
 from app.datasets.typing import ColumnInfo, TypedDataset
+from app.regression import panel as panel_structure
 from app.regression.design import build_predictors, complete_rows, dependent_columns
 from app.regression.estimators.common import scaled_design
 
@@ -31,6 +33,7 @@ class TestInputs:
     endog: list[str] = field(default_factory=list)
     inst: list[str] = field(default_factory=list)
     var: str | None = None                       # the variable for single-variable tests (default: the outcome)
+    time: str | None = None                      # time variable: tests that depend on order sort by it
     _cache: dict = field(default_factory=dict)
 
     # ---- building blocks, memoised per request ----
@@ -55,16 +58,28 @@ class TestInputs:
         predictors = build_predictors(self.ds, columns, y_col)
         extras = [self.ds.numeric[n] for n in (extra_names or []) if n in self.ds.numeric]
         y_all = self.ds.numeric[y_col.name] if y_col.name in self.ds.numeric else np.full(self.ds.row_count, np.nan)
-        mask = complete_rows([y_all, *(p["values"] for p in predictors), *extras])
+        time_all = time_values(self.ds, self.time)
+        ent_all = self.entity_keys() if (self.entity and self.entity in self.ds.frame.columns and time_all is not None) else None
+        ent_flag = None if ent_all is None else np.array([np.nan if k is None else 1.0 for k in ent_all])
+        mask = complete_rows([y_all, *(p["values"] for p in predictors), *extras, *([time_all] if time_all is not None else []),
+                              *([ent_flag] if ent_flag is not None else [])])
         if mask.sum() < 12 + len(predictors):
             raise Unavailable("tst.fewRows", n=int(mask.sum()))
-        X = np.column_stack([p["values"][mask] for p in predictors]) if predictors else np.empty((int(mask.sum()), 0))
+        order = None
+        if time_all is not None:
+            st = panel_structure.structure(ent_all[mask] if ent_all is not None else None, time_all[mask])
+            if not st.ok:
+                raise Unavailable("tst.duplicatePeriod", count=st.duplicates)
+            order = st.order
+        take = (lambda a: a[mask][order]) if order is not None else (lambda a: a[mask])
+        X = np.column_stack([take(p["values"]) for p in predictors]) if predictors else np.empty((int(mask.sum()), 0))
         if X.shape[1]:
             dep = set(dependent_columns(X))
             if dep:
                 keep = [j for j in range(len(predictors)) if j not in dep]
                 predictors, X = [predictors[j] for j in keep], X[:, keep]
-        out = {"y": y_all[mask], "X": X, "predictors": predictors, "names": [p["name"] for p in predictors], "mask": mask}
+        out = {"y": take(y_all), "X": X, "predictors": predictors, "names": [p["name"] for p in predictors], "mask": mask,
+               "time_sorted": order is not None, "row_ids": np.where(mask)[0][order] if order is not None else np.where(mask)[0]}
         self._cache[key] = out
         return out
 
@@ -88,7 +103,15 @@ class TestInputs:
         if col is None or not col.is_numeric:
             raise Unavailable("tst.needNumericVar")
         values = self.ds.numeric[col.name]
-        values = values[np.isfinite(values)]
+        time_all = time_values(self.ds, self.time)
+        if time_all is not None:
+            keep = np.isfinite(values) & np.isfinite(time_all)
+            values, stamps = values[keep], time_all[keep]
+            if len(np.unique(stamps)) != len(stamps):
+                raise Unavailable("tst.duplicatePeriod", count=int(len(stamps) - len(np.unique(stamps))))
+            values = values[np.argsort(stamps, kind="stable")]
+        else:
+            values = values[np.isfinite(values)]
         if len(values) < 12:
             raise Unavailable("tst.fewRows", n=len(values))
         self._cache["series_n"] = len(values)
@@ -100,7 +123,8 @@ class TestInputs:
         return np.array([None if v is None or (isinstance(v, float) and np.isnan(v)) else str(v) for v in self.ds.frame[self.entity].tolist()], dtype=object)
 
     def panel(self) -> dict:
-        """y, X and a (entity, time) index on complete rows. Time = order of appearance within the entity."""
+        """y, X and an (entity, time) index on complete rows, sorted. Time is the declared time variable, or the order of
+        appearance within each entity when none is given."""
         if "panel" in self._cache:
             return self._cache["panel"]
         self.numeric_y()
@@ -108,16 +132,22 @@ class TestInputs:
         flag = np.array([np.nan if k is None else 1.0 for k in keys])
         mat = self.matrix([])
         keep = mat["mask"] & np.isfinite(flag)
-        idx_in_mask = np.where(keep[mat["mask"]])[0]
-        y = mat["y"][idx_in_mask]
-        X = mat["X"][idx_in_mask]
-        entities = pd.Series(keys[keep])
-        if entities.nunique() < 3:
+        positions = np.where(keep[mat["mask"]])[0]                # rows of the matrix that have an entity
+        row_ids = mat["row_ids"]                                    # original row of each matrix row (after time sorting)
+        y = mat["y"][positions]
+        X = mat["X"][positions]
+        used = row_ids[positions]
+        time_all = time_values(self.ds, self.time)
+        st = panel_structure.structure(keys[used], time_all[used] if time_all is not None else None)
+        if not st.ok:
+            raise Unavailable("tst.duplicatePeriod", count=st.duplicates)
+        if st.entities < 3:
             raise Unavailable("tst.fewEntities")
-        time = entities.groupby(entities).cumcount()
-        index = pd.MultiIndex.from_arrays([entities.to_numpy(), time.to_numpy()], names=["entity", "time"])
-        exog = pd.DataFrame(X, index=index, columns=mat["names"])
-        out = {"y": pd.Series(y, index=index, name="y"), "X": exog, "entities": int(entities.nunique()), "n": len(y)}
+        order = st.order
+        entities = pd.Series(keys[used][order])
+        index = pd.MultiIndex.from_arrays([entities.to_numpy(), st.time_rank], names=["entity", "time"])
+        exog = pd.DataFrame(X[order], index=index, columns=mat["names"])
+        out = {"y": pd.Series(y[order], index=index, name="y"), "X": exog, "entities": st.entities, "n": len(y), "balanced": st.balanced}
         self._cache["panel"] = out
         return out
 

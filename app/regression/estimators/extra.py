@@ -180,8 +180,8 @@ def _panel_input(ctx: Context, constant: bool):
     groups = entities.nunique()
     if groups < 3:
         return None, None, {"error": message("err.feFewGroups")}
-    time = entities.groupby(entities).cumcount()
-    index = pd.MultiIndex.from_arrays([entities.to_numpy(), time.to_numpy()], names=["entity", "time"])
+    time = ctx.time_rank if ctx.time_rank is not None else entities.groupby(entities).cumcount().to_numpy()
+    index = pd.MultiIndex.from_arrays([entities.to_numpy(), np.asarray(time)], names=["entity", "time"])
     names = [p["name"] for p in ctx.predictors]
     exog = pd.DataFrame(ctx.X, index=index, columns=names)
     if constant:

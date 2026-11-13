@@ -8,7 +8,7 @@
   {% for key in ("y", "method", "entity", "cluster", "ia", "ib") %}{% if spec[key] %}<input type="hidden" name="{{ key }}" value="{{ spec[key] }}">{% endif %}{% endfor %}
   {% for key in ("x", "endog", "inst", "sq") %}{% for v in spec[key] %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endfor %}
   {% if spec.log %}<input type="hidden" name="log" value="1">{% endif %}
-  {% if spec.robust %}<input type="hidden" name="robust" value="1">{% endif %}
+  {% if spec.robust is not none %}<input type="hidden" name="robust" value="{{ 1 if spec.robust else 0 }}">{% endif %}
   <input type="hidden" name="tau" value="{{ spec.tau }}"><input type="hidden" name="run" value="1">
 {%- endmacro %}
 
@@ -74,9 +74,15 @@
     <div class="row">
       {{ export_button(dataset, "coefficients", spec.query(), t("exp.button")) }}
       <a class="btn btn-outline btn-sm" href="/d/{{ dataset.id }}/report?{{ spec.query() }}">{{ t("exp.report") }}</a>
+      {% if script_ok %}<a class="btn btn-outline btn-sm" href="/d/{{ dataset.id }}/reproduce?{{ spec.query() }}" title="{{ t('exp.scriptHelp') }}">{{ t("exp.script") }}</a>{% endif %}
     </div>
   </div>
   {{ export_slot("coefficients") }}
+  <div class="row between small">
+    <span class="muted">{{ t("honest.prompt") }}</span>
+    <button class="btn btn-outline btn-sm" type="button" hx-get="/d/{{ dataset.id }}/regression/honest?{{ spec.query(run=True) }}" hx-target="#honest-slot" hx-swap="innerHTML" hx-push-url="false">{{ t("honest.button") }}</button>
+  </div>
+  <div id="honest-slot"></div>
   <div class="table-wrap">
     <table class="table">
       <thead><tr>

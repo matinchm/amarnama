@@ -122,6 +122,8 @@ def key_stats(model: dict) -> list[dict]:
             stats_.append({"label": t("stat.entities"), "value": str(f["groups"])})
         if "rho" in f:
             stats_.append({"label": "ρ", "value": fmt(f["rho"], 3), "hint": t("stat.rhoHint")})
+        if "order" in f:
+            stats_.append({"label": t("stat.order"), "value": str(f["order"]), "hint": t("stat.orderHint")})
         if "sigma" in f:
             stats_.append({"label": "σ", "value": fmt(f["sigma"], 3), "hint": t("stat.censored", share=_pct(f["censored"] * 100))})
         return stats_ + [n]

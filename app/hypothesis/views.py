@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.analysis.context import workspace
 from app.core.templates import render
+from app.datasets.timeaxis import is_time_like
 from app.datasets.dependencies import Workspace, get_workspace
 from app.hypothesis import runner
 from app.hypothesis.catalog import BY_ID, GROUPS, SPEC, TESTS
@@ -20,7 +21,7 @@ def _setup_query(spec: ModelSpec, var: str | None, **changes) -> str:
     from urllib.parse import urlencode
 
     pairs: list[tuple[str, str]] = []
-    data = {"y": spec.y, "x": spec.x, "entity": spec.entity, "endog": spec.endog, "inst": spec.inst, "v": var, **changes}
+    data = {"y": spec.y, "x": spec.x, "entity": spec.entity, "time": spec.time, "endog": spec.endog, "inst": spec.inst, "v": var, **changes}
     for key, value in data.items():
         if value in (None, "", []):
             continue
@@ -47,6 +48,7 @@ def _context(request: Request, ws: Workspace, results: dict[str, dict] | None = 
         "spec": spec, "var": var, "usable": usable, "outcome": outcome,
         "predictors": [c for c in usable if not outcome or c.name != outcome.name],
         "group_columns": [c for c in data.columns if c.type not in ("empty", "constant")],
+        "time_columns": [c for c in data.columns if is_time_like(c)],
         "numeric_columns": [c for c in usable if c.type in ("numeric", "ordinal")],
         "cards": _cards(ws, spec, var, results), "groups": GROUPS, "query": _setup_query(spec, var),
     }
@@ -85,4 +87,6 @@ async def run_all(request: Request, ws: Workspace = Depends(get_workspace)):
     context = await run_in_threadpool(_context, request, ws, results)
     context["ran_all"] = True
     context["seconds"] = round(sum(r.get("seconds", 0) for r in results.values()), 2)
+    context["n_tests"] = sum(1 for r in results.values() if r.get("p") is not None)
+    context["expected_false"] = round(0.05 * context["n_tests"], 1)
     return render(request, "partials/tests_main.html", context)

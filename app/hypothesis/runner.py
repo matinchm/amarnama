@@ -3,6 +3,8 @@
 import logging
 import time
 
+from statsmodels.stats.multitest import multipletests
+
 from app.core import cache
 from app.datasets.typing import TypedDataset
 from app.hypothesis.catalog import BY_ID, TESTS, TestDef
@@ -14,7 +16,7 @@ RESULT_TTL = 24 * 3600
 
 
 def inputs_from(ds: TypedDataset, spec: ModelSpec, var: str | None) -> TestInputs:
-    return TestInputs(ds=ds, y=ds.column(spec.y), xs=list(spec.x), entity=spec.entity, endog=list(spec.endog), inst=list(spec.inst), var=var or None)
+    return TestInputs(ds=ds, y=ds.column(spec.y), xs=list(spec.x), entity=spec.entity, endog=list(spec.endog), inst=list(spec.inst), var=var or None, time=spec.time)
 
 
 def setup_missing(test: TestDef, spec: ModelSpec, var: str | None) -> str | None:
@@ -33,7 +35,7 @@ def setup_missing(test: TestDef, spec: ModelSpec, var: str | None) -> str | None
 
 
 def result_key(dataset_id: str, version: int, test_id: str, spec: ModelSpec, var: str | None) -> str:
-    return cache.make_key("testresult", dataset_id, version, test_id, spec.y, sorted(spec.x), spec.entity, sorted(spec.endog), sorted(spec.inst), var)
+    return cache.make_key("testresult", dataset_id, version, test_id, spec.y, sorted(spec.x), spec.entity, spec.time, sorted(spec.endog), sorted(spec.inst), var)
 
 
 def run_test(test: TestDef, inputs: TestInputs) -> dict:
@@ -70,8 +72,14 @@ def run_all(ds: TypedDataset, spec: ModelSpec, var: str | None) -> dict[str, dic
     for test in TESTS:
         if setup_missing(test, spec, var):
             continue
-        result = run_test(test, inputs)
+        results[test.id] = run_test(test, inputs)
+    with_p = [(key, r["p"]) for key, r in results.items() if r["status"] == "ok" and r.get("p") is not None]
+    if len(with_p) > 1:                                  # many tests at once: show Holm-adjusted p-values beside the raw ones
+        adjusted = multipletests([p for _, p in with_p], method="holm")[1]
+        for (key, _), value in zip(with_p, adjusted, strict=True):
+            results[key]["p_adj"] = float(value)
+            results[key]["n_tests"] = len(with_p)
+    for key, result in results.items():
         if result["status"] == "ok":
-            cache.set_json(result_key(ds.dataset_id, ds.version, test.id, spec, var), result, ttl=RESULT_TTL)
-        results[test.id] = result
+            cache.set_json(result_key(ds.dataset_id, ds.version, key, spec, var), result, ttl=RESULT_TTL)
     return results

@@ -38,6 +38,7 @@
         <tbody>
           <tr><th>{{ t("tst.statistic") }}</th><td class="mono">{{ t("tst." ~ card.id ~ ".stat") }} = {{ r.stat|fmt(5) }}</td></tr>
           {% if r.p is not none %}<tr><th>p-value</th><td class="mono">{{ r.p|fmt_p }}{% if r.p >= 0.001 %}  ({{ r.p|fmt(4) }}){% endif %}</td></tr>{% endif %}
+          {% if r.p_adj is defined and r.p_adj is not none %}<tr><th>{{ t("tst.pAdj", count=r.n_tests) }}</th><td class="mono">{{ r.p_adj|fmt_p }}{% if r.p_adj >= 0.001 %}  ({{ r.p_adj|fmt(4) }}){% endif %}  <span class="badge badge-{{ 'warning' if r.p_adj < 0.05 else 'secondary' }}">{{ t("tst.reject" if r.p_adj < 0.05 else "tst.fail") }}</span></td></tr>{% endif %}
           {% for label, value in r.details %}
           <tr><th>{{ t(label) if label.startswith("tst.") else label }}</th><td class="mono">{{ (value|fmt(5)) if value is number else value }}</td></tr>
           {% endfor %}

@@ -14,25 +14,32 @@ from app.core.database import get_session
 from app.core.http import redirect
 from app.core.i18n import t
 from app.core.security import verify_csrf
+from app.core import cache
 from app.core.templates import render
+from app.datasets.loader import dataset_ref
+from app.datasets.timeaxis import is_time_like
 from app.datasets.dependencies import Workspace, get_workspace
 from app.datasets.typing import TypedDataset
-from app.regression import advisor, presenter, services
+from app.exports.script import SUPPORTED as SCRIPT_METHODS
+from app.regression import advisor, decisions as decision_log, presenter, services
 from app.regression.engine import resolve_method
-from app.regression.methods import (AUTO_RUN_METHODS, CLUSTER_METHODS, ENTITY_METHODS, GROUP_ORDER, IV_METHODS, LOG_METHODS, METHODS, PLANNED,
-                                    ROBUST_METHODS, default_method)
+from app.regression.methods import (AUTO_RUN_METHODS, CLUSTER_METHODS, ENTITY_METHODS, GROUP_ORDER, IV_METHODS, LOG_METHODS, METHODS, ROBUST_METHODS,
+                                    TIME_SERIES_METHODS, default_method)
 from app.regression.spec import TAUS, ModelSpec
+from app.regression.tasks import boot_cache_key, bootstrap_workflow_task
+from app.regression.workflow_boot import DEFAULT_B
 
 router = APIRouter(prefix="/d/{dataset_id}/regression", tags=["regression"])
 
 
 def spec_from(params) -> ModelSpec:
     """ModelSpec from query parameters or form data (multi-valued fields use getlist)."""
-    data = {key: params.get(key) for key in ("y", "method", "tau", "entity", "cluster", "ia", "ib", "q")}
+    data = {key: params.get(key) for key in ("y", "method", "tau", "entity", "time", "cluster", "ia", "ib", "q", "ar", "ma", "diff", "lags")}
     for key in ("x", "endog", "inst", "sq"):
         data[key] = params.getlist(key)
-    for key in ("log", "robust", "run"):
+    for key in ("log", "run"):
         data[key] = params.get(key) in ("1", "on", "true")
+    data["robust"] = True if params.get("robust") in ("1", "on", "true") else False if params.get("robust") in ("0", "false") else None
     return ModelSpec(**{k: v for k, v in data.items() if v is not None})
 
 
@@ -61,14 +68,12 @@ def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
     for group in GROUP_ORDER:
         entries = [{"id": m.id, "label": presenter.method_label(m.id), "natural": m.applies(data, outcome)}
                    for m in METHODS.values() if m.group == group and m.id not in recommended_ids]
-        if group == "timeseries":
-            entries = [{"id": p, "label": presenter.method_label(p), "natural": True, "planned": True} for p in PLANNED]
         if entries:
             method_groups.append({"id": group, "methods": entries})
     return {
         "outcome": outcome, "method": method, "usable": usable, "predictors": predictors, "informative": informative,
         "recommended": recommended, "method_groups": method_groups, "natural_method": METHODS[method].applies(data, outcome),
-        "entity_method": method in ENTITY_METHODS, "iv_method": method in IV_METHODS, "log_allowed": method in LOG_METHODS,
+        "entity_method": method in ENTITY_METHODS, "iv_method": method in IV_METHODS, "ts_method": method in TIME_SERIES_METHODS, "log_allowed": method in LOG_METHODS,
         "rationale": presenter.method_rationale(method, outcome),
         "family": METHODS[method].family, "lpm": method == "ols" and outcome.type == "binary",
         "robust_allowed": method in ROBUST_METHODS, "cluster_allowed": method in CLUSTER_METHODS,
@@ -76,6 +81,7 @@ def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
         "interaction_columns": [c for c in selected if c.type != "categorical"],
         "instrument_candidates": [c for c in usable if c.name != outcome.name and c.name not in spec.x],
         "group_columns": group_columns, "taus": TAUS,
+        "time_columns": [c for c in data.columns if is_time_like(c) and c.name != outcome.name],
         "suggestions": (ws.overview or {}).get("suggestions", [])[:3],
     }
 
@@ -100,7 +106,7 @@ def _results_view(model: dict) -> dict:
         "interpretation": presenter.interpretation(model), "checks": presenter.checks(model),
         "forest": forest_plot(effects, "β" if model["family"] in ("linear", "penalized") else t("chart.stdEffect")),
         "roc": roc_chart(model["roc"]) if model.get("roc") else "", "diagnostics": diagnostics,
-        "has_ratio": bool(model.get("ratio_label")), "has_effect": any("effect" in r for r in model["rows"]),
+        "script_ok": model["method"] in SCRIPT_METHODS, "has_ratio": bool(model.get("ratio_label")), "has_effect": any("effect" in r for r in model["rows"]),
     }
 
 
@@ -154,7 +160,8 @@ async def save(request: Request, ws: Workspace = Depends(get_workspace), session
     spec = spec_from(form)
     status, model = await services.get_model(ws.dataset, spec)
     if status == "ready" and model and "error" not in model:
-        await services.save_model(session=session, dataset=ws.dataset, spec=spec, result=model)
+        log = await run_in_threadpool(decision_log.collect, ws.data, spec, model)
+        await services.save_model(session=session, dataset=ws.dataset, spec=spec, result=model, decisions=log)
     return redirect(request, f"/d/{ws.dataset.id}/regression?{spec.query(run=True)}#comparison")
 
 
@@ -163,3 +170,23 @@ async def delete_saved(request: Request, model_id: uuid.UUID, ws: Workspace = De
     form = await request.form()
     await services.delete_saved(session=session, dataset=ws.dataset, model_id=model_id)
     return redirect(request, f"/d/{ws.dataset.id}/regression?{form.get('back', '')}")
+
+
+@router.get("/honest", name="honest_intervals")
+async def honest_intervals(request: Request, ws: Workspace = Depends(get_workspace)):
+    """Bootstrap of the whole decision workflow, computed in the worker (HTMX; polls until it is ready)."""
+    spec = spec_from(request.query_params)
+    try:
+        boots = max(19, min(499, int(request.query_params.get("b", DEFAULT_B))))
+    except ValueError:
+        boots = DEFAULT_B
+    key = boot_cache_key(str(ws.dataset.id), ws.dataset.version, spec, boots)
+    result = cache.get_json(key)
+    pending_key = f"{key}:pending"
+    if result is None and cache.get_json(pending_key) is None:
+        bootstrap_workflow_task.delay(dataset_ref(ws.dataset), spec.model_dump(), boots)
+        cache.set_json(pending_key, True, ttl=1800)
+    context = {"dataset": ws.dataset, "spec": spec, "boots": boots, "result": result, "query": spec.query(run=True)}
+    if result and "error" in result:
+        context["error"] = presenter.translate_message(result["error"])
+    return render(request, "partials/honest.html", context)

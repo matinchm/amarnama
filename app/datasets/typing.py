@@ -18,8 +18,9 @@ TYPE_OVERRIDES = ("auto", "numeric", "ordinal", "categorical", "ignore")
 
 _MISSING = {"", "na", "n/a", "nan", "null", "none", "-", "—", "#n/a", "نامشخص"}
 _ID_NAME = re.compile(r"(^|[\s_\-.])(id|code|no|num|number|index|ردیف|کد|شماره|شناسه)($|[\s_\-.])|^(id|کد)", re.I)
+_TIME_NAME = re.compile(r"(^|[\s_\-.])(year|yr|period|quarter|month|time|trend|t|سال|ماه|فصل|دوره|روند|زمان)($|[\s_\-.\d])", re.I)
 _KEY_NAME = re.compile(r"(^|[_\-.\s])(id|key|pkey|uid|code|کد|شناسه)$|^(id|key|pkey)[_\-.\s\d]", re.I)
-_DATE_TEXT = re.compile(r"^\d{2,4}[-/.]\d{1,2}[-/.]\d{1,4}$")
+_DATE_TEXT = re.compile(r"^(\d{2,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{4}[-/.]\d{1,2})$")
 _YES = re.compile(r"^(بله|آری|دارد|مثبت|yes|y|true|positive)$", re.I)
 _THOUSANDS = re.compile(r"^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$")
 _NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$", re.I)
@@ -232,7 +233,7 @@ def _numeric_family(info: ColumnInfo, nums: np.ndarray, mode: str, positive: str
         return info, binary, cats
 
     sequential = bool(np.all(np.diff(unique) == 1))
-    unique_ids = len(unique) == len(valid) and len(valid) >= MIN_ROWS_FOR_ID and (_ID_NAME.search(info.name) or sequential)
+    unique_ids = len(unique) == len(valid) and len(valid) >= MIN_ROWS_FOR_ID and (_ID_NAME.search(info.name) or (sequential and not _TIME_NAME.search(info.name)))
     repeated_key = bool(_KEY_NAME.search(info.name)) and len(unique) > 2
     if auto and all_integers and (unique_ids or repeated_key):
         info.type = "id"

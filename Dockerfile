@@ -31,6 +31,8 @@ COPY app ./app
 FROM base AS test
 RUN poetry install --with dev --no-root --no-interaction --no-ansi
 COPY tests ./tests
+COPY docs ./docs
+COPY research ./research
 CMD ["python", "-m", "pytest"]
 
 # ---- runtime image (the default target): web app and worker ----

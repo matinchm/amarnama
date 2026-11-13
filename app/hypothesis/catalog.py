@@ -154,7 +154,7 @@ def _vif(i: TestInputs) -> dict:
 def _adf(i: TestInputs) -> dict:
     name, values = i.series()
     values = i.head(values)
-    maxlag = min(12, int(12 * (len(values) / 100) ** 0.25))
+    maxlag = max(0, min(12, int(12 * (len(values) / 100) ** 0.25), len(values) // 2 - 4))       # statsmodels requires maxlag < n/2 - 1 - trend terms
     c = adfuller(values, maxlag=maxlag, regression="c", autolag="AIC")
     ct = adfuller(values, maxlag=maxlag, regression="ct", autolag="AIC")
     return _res(c[0], c[1], bool(c[1] >= ALPHA), details=[("tst.variable", name), ("tst.lags", c[2]), ("tst.statTrend", ct[0]), ("tst.pTrend", ct[1])])

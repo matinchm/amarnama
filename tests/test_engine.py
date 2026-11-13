@@ -13,7 +13,7 @@ def _row(model, name):
 
 
 def test_ols_matches_statsmodels(data, frame):
-    model = fit_model(data, ModelSpec(y="income_million", x=["education_years", "age"]))
+    model = fit_model(data, ModelSpec(y="income_million", x=["education_years", "age"], robust=False))
     assert "error" not in model
     sub = frame[["income_million", "education_years", "age"]].dropna()
     reference = sm.OLS(sub["income_million"], sm.add_constant(sub[["education_years", "age"]])).fit()
@@ -114,3 +114,20 @@ def test_large_regressors_match_a_well_scaled_fit(method):
            "quantile": lambda: sm.QuantReg(y, scaled).fit(q=0.5, max_iter=5000).params}[method]()
     assert np.all(np.isfinite(got))
     assert got == pytest.approx(ref / np.array([1, 1e6, 1e12]), rel=1e-3)
+
+
+def test_ols_uses_robust_errors_by_default_from_50_observations(data, frame):
+    auto = fit_model(data, ModelSpec(y="income_million", x=["education_years"]))
+    classical = fit_model(data, ModelSpec(y="income_million", x=["education_years"], robust=False))
+    sub = frame[["income_million", "education_years"]].dropna()
+    reference = sm.OLS(sub["income_million"], sm.add_constant(sub[["education_years"]])).fit(cov_type="HC1")
+    assert auto["se_type"] == "robust" and classical["se_type"] == "classic"
+    assert _row(auto, "education_years")["se"] == pytest.approx(reference.bse["education_years"], rel=1e-6)
+    assert _row(auto, "education_years")["b"] == pytest.approx(_row(classical, "education_years")["b"], rel=1e-12)
+
+
+def test_classical_errors_are_the_automatic_choice_for_tiny_samples(data):
+    from app.datasets.typing import type_dataset
+
+    small = type_dataset(data.frame.head(30), dataset_id="t", version=1, name="t", is_sample=True, overrides={})
+    assert fit_model(small, ModelSpec(y="income_million", x=["education_years"]))["se_type"] == "classic"

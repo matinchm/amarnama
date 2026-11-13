@@ -6,6 +6,7 @@ import urllib.parse
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analysis.descriptives import descriptive_rows
@@ -14,9 +15,11 @@ from app.core.exceptions import NotFoundError
 from app.core.i18n import direction
 from app.core.templates import render, templates
 from app.datasets.dependencies import Workspace, get_workspace
+from app.exports.script import SUPPORTED, build_bundle
 from app.exports.specs import coefficient_spec, comparison_spec, descriptives_spec, joint_tests_spec
 from app.exports.tables import FORMATS, html_table, render_file, render_text
-from app.regression import presenter, services
+from app.regression import decisions as decision_log, presenter, services
+from app.regression.engine import fit_model
 from app.regression.views import spec_from
 
 router = APIRouter(prefix="/d/{dataset_id}", tags=["exports"])
@@ -70,7 +73,9 @@ async def report(request: Request, ws: Workspace = Depends(get_workspace), sessi
     if status != "ready" or not model or "error" in model:
         raise NotFoundError()
     saved = await services.list_saved(session=session, dataset=ws.dataset)
+    log = await run_in_threadpool(decision_log.collect, ws.data, spec, model)
     html = templates.get_template("report/report.html").render(
+        decisions=log,
         dir=direction(), dataset=ws.dataset, model=model, summary=presenter.model_summary(model),
         interpretation=presenter.interpretation(model), checks=presenter.checks(model), watch=presenter.watch_out(model),
         se_description=presenter.se_description(model), method_label=presenter.method_label(model["method"]),
@@ -81,3 +86,16 @@ async def report(request: Request, ws: Workspace = Depends(get_workspace), sessi
     )
     filename = urllib.parse.quote(f"{_safe_name('report_' + model['y']['name'] + '_' + model['method'])}.html")
     return Response(html, media_type="text/html; charset=utf-8", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
+
+
+@router.get("/reproduce", name="reproduce")
+async def reproduce(request: Request, ws: Workspace = Depends(get_workspace)):
+    """Zip with the exact analysis data and a standalone script that reproduces the coefficient table."""
+    spec = spec_from(request.query_params)
+    keep: dict = {}
+    model = await run_in_threadpool(fit_model, ws.data, spec, keep)
+    if "error" in model or keep.get("method") not in SUPPORTED:
+        raise NotFoundError()
+    bundle = await run_in_threadpool(build_bundle, keep, spec, model, ws.dataset.name)
+    filename = urllib.parse.quote(f"{_safe_name('reproduce_' + model['y']['name'] + '_' + model['method'])}.zip")
+    return Response(bundle, media_type="application/zip", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})

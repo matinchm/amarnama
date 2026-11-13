@@ -34,7 +34,7 @@
           {% for g in method_groups %}
           <optgroup label="{{ t('mgroup.' ~ g.id) }}">
             {% for m in g.methods %}
-            <option value="{{ m.id }}" {% if m.planned %}disabled{% elif m.id == method %}selected{% endif %}>{{ m.label }}{% if m.planned %} · {{ t("reg.planned") }}{% elif not m.natural %} · {{ t("reg.notForOutcome") }}{% endif %}</option>
+            <option value="{{ m.id }}" {% if m.id == method %}selected{% endif %}>{{ m.label }}{% if not m.natural %} · {{ t("reg.notForOutcome") }}{% endif %}</option>
             {% endfor %}
           </optgroup>
           {% endfor %}
@@ -49,10 +49,11 @@
       {% for r in recommended %}
       <div class="row between nowrap">
         <span class="small"><b>{{ r.label }}</b>{% if r.flags.robust %} + {{ t("opt.robust") }}{% endif %}<br><span class="muted">{{ r.text }}</span></span>
-        {% if r.id == method and (not r.flags.robust or spec.robust) %}<span class="badge badge-secondary">{{ t("reg.inUse") }}</span>
-        {% else %}<a class="btn btn-outline btn-sm" href="{{ base }}?{{ spec.query(method=r.id, robust=(true if r.flags.robust else false), run=True) }}" hx-get="{{ base }}?{{ spec.query(method=r.id, robust=(true if r.flags.robust else false), run=True) }}" hx-target="#regression-area" hx-push-url="true">{{ t("reg.use") }}</a>{% endif %}
+        {% if r.id == method and (not r.flags.robust or spec.robust is not sameas false) %}<span class="badge badge-secondary">{{ t("reg.inUse") }}</span>
+        {% else %}<a class="btn btn-outline btn-sm" href="{{ base }}?{{ spec.query(method=r.id, robust=(true if r.flags.robust else none), run=True) }}" hx-get="{{ base }}?{{ spec.query(method=r.id, robust=(true if r.flags.robust else none), run=True) }}" hx-target="#regression-area" hx-push-url="true">{{ t("reg.use") }}</a>{% endif %}
       </div>
       {% endfor %}
+      {% if recommended|selectattr("source", "ne", "type")|list %}<p class="muted small">{{ t("adv.pretest") }}</p>{% endif %}
     </section>
     {% endif %}
 
@@ -84,7 +85,12 @@
       <label class="switch-row"><input class="switch" type="checkbox" checked disabled>{{ t("opt.robust") }}</label>
       <p class="muted small">{{ t("opt.robustForced") }}</p>
       {% elif robust_allowed %}
-      <label class="switch-row"><input class="switch" type="checkbox" name="robust" value="1" {% if spec.robust %}checked{% endif %}>{{ t("opt.robust") }}</label>
+      <label class="field"><span class="label">{{ t("opt.se") }}</span>
+        <select class="select select-sm" name="robust">
+          <option value="" {% if spec.robust is none %}selected{% endif %}>{{ t("opt.seAuto") }}</option>
+          <option value="1" {% if spec.robust is sameas true %}selected{% endif %}>{{ t("opt.robust") }}</option>
+          <option value="0" {% if spec.robust is sameas false %}selected{% endif %}>{{ t("opt.seClassic") }}</option>
+        </select><span class="muted small">{{ t("opt.seHelp") }}</span></label>
       {% endif %}
       {% if cluster_allowed %}
       <label class="field"><span class="label">{{ t("opt.cluster") }}</span>
@@ -108,9 +114,27 @@
       {% endif %}
     </section>
 
-    <details class="disclosure" {% if iv_method or spec.sq or spec.ia %}open{% endif %}>
+    <details class="disclosure" {% if iv_method or ts_method or spec.sq or spec.ia or spec.time %}open{% endif %}>
       <summary>{{ t("reg.advanced") }}</summary>
       <div class="disclosure-body stack">
+        <label class="field"><span class="label">{{ t("reg.time") }}</span>
+          <select class="select select-sm" name="time">
+            <option value="">{{ t("reg.none") }}</option>
+            {% for c in time_columns %}<option value="{{ c.name }}" {% if c.name == spec.time %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select><span class="muted small">{{ t("reg.timeHelp") }}</span></label>
+        {% if ts_method %}
+        <div class="field"><span class="label">{{ t("opt.tsOrders") }}</span>
+          <div class="row nowrap">
+            {% if method == "arima" %}
+            {% for key, label, value in (("ar", "AR (p)", spec.ar), ("diff", "d", spec.diff), ("ma", "MA (q)", spec.ma)) %}
+            <label class="field"><span class="muted small">{{ label }}</span><input class="input input-sm" type="number" name="{{ key }}" min="0" max="8" value="{{ value if value is not none else '' }}" placeholder="{{ t('opt.auto') }}"></label>
+            {% endfor %}
+            {% else %}
+            <label class="field"><span class="muted small">{{ t("opt.lagLength") }}</span><input class="input input-sm" type="number" name="lags" min="1" max="12" value="{{ spec.lags if spec.lags is not none else '' }}" placeholder="{{ t('opt.auto') }}"></label>
+            {% endif %}
+          </div>
+          <span class="muted small">{{ t("opt.tsHelp") }}</span></div>
+        {% endif %}
         {% if numeric_selected %}
         <div class="field"><span class="label">{{ t("opt.squares") }}</span>
           <div class="chips">{% for c in numeric_selected %}<label class="chip"><input type="checkbox" name="sq" value="{{ c.name }}" {% if c.name in spec.sq %}checked{% endif %}><bdi>{{ c.name }}</bdi>²</label>{% endfor %}</div></div>

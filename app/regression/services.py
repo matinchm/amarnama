@@ -34,7 +34,7 @@ async def get_model(dataset: Dataset, spec: ModelSpec) -> tuple[str, dict | None
     return "pending", None
 
 
-def snapshot_of(result: dict, label: str) -> dict:
+def snapshot_of(result: dict, label: str, decisions: dict | None = None) -> dict:
     """Compact copy of a result for the comparison table (kept in the database)."""
     fit = result["fit"]
     rows = []
@@ -48,7 +48,7 @@ def snapshot_of(result: dict, label: str) -> dict:
     return {
         "label": label, "method": result["method"], "outcome": result["y"]["name"], "n": result["n"],
         "se_type": result["se_type"], "cluster": result.get("cluster"),
-        "fit": {k: fit.get(k) for k in ("r2", "pseudo", "aic", "bic")}, "rows": rows,
+        "fit": {k: fit.get(k) for k in ("r2", "pseudo", "aic", "bic")}, "rows": rows, "decisions": decisions,
     }
 
 
@@ -56,7 +56,7 @@ async def list_saved(*, session: AsyncSession, dataset: Dataset) -> list[SavedMo
     return await SavedModelRepository(session).list_for_dataset(dataset.id)
 
 
-async def save_model(*, session: AsyncSession, dataset: Dataset, spec: ModelSpec, result: dict) -> SavedModel:
+async def save_model(*, session: AsyncSession, dataset: Dataset, spec: ModelSpec, result: dict, decisions: dict | None = None) -> SavedModel:
     repo = SavedModelRepository(session)
     label = str(await repo.count_for_dataset(dataset.id) + 1)
     existing = {m.label for m in await repo.list_for_dataset(dataset.id)}
@@ -64,7 +64,7 @@ async def save_model(*, session: AsyncSession, dataset: Dataset, spec: ModelSpec
         label = str(int(label) + 1)
     return await repo.add(SavedModel(
         project_id=dataset.project_id, dataset_id=dataset.id, label=label, method=result["method"],
-        outcome=result["y"]["name"], spec=spec.model_fields_for_key(), snapshot=snapshot_of(result, label),
+        outcome=result["y"]["name"], spec=spec.model_fields_for_key(), snapshot=snapshot_of(result, label, decisions),
     ))
 
 

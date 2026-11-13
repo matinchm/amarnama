@@ -11,18 +11,22 @@ import logging
 import numpy as np
 import pandas as pd
 
+from app.datasets.timeaxis import time_values
 from app.datasets.typing import TypedDataset
 from app.regression.design import build_predictors, build_terms, complete_rows, dependent_columns
 from app.regression.diagnostics import MIN_CLUSTERS, MIN_ROWS_PER_PREDICTOR, message
-from app.regression.estimators.common import Context
+from app.regression import panel
 from app.regression.estimators import extra
+from app.regression.estimators.common import Context
 from app.regression.estimators.likelihood import fit_glm, fit_multinomial, fit_ordered
 from app.regression.estimators.linear import fit_fixed_effects, fit_iv, fit_ols, fit_quantile
+from app.regression.estimators import timeseries
 from app.regression.estimators.penalized import fit_penalized
-from app.regression.methods import CLUSTER_METHODS, ENTITY_METHODS, IV_METHODS, LOG_METHODS, METHODS, default_method
+from app.regression.methods import CLUSTER_METHODS, ENTITY_METHODS, IV_METHODS, LOG_METHODS, METHODS, ORDER_METHODS, default_method
 from app.regression.spec import ModelSpec
 
 logger = logging.getLogger(__name__)
+ROBUST_DEFAULT_N = 50          # OLS uses robust (HC1) standard errors from this many observations unless the user chooses classical
 
 RUNNERS = {
     "ols": fit_ols, "quantile": fit_quantile, "fe": fit_fixed_effects, "iv": fit_iv,
@@ -37,6 +41,7 @@ RUNNERS = {
     "cloglog": extra.fit_cloglog,
     "genpoisson": lambda c: extra.fit_count_extra(c, "genpoisson"), "zip": lambda c: extra.fit_count_extra(c, "zip"),
     "zinb": lambda c: extra.fit_count_extra(c, "zinb"),
+    "arima": timeseries.fit_arima, "var": timeseries.fit_var, "ardl": timeseries.fit_ardl, "ecm": lambda c: timeseries.fit_ardl(c, True),
 }
 
 
@@ -60,7 +65,8 @@ def _error(key: str, **params) -> dict:
     return {"error": message(key, **params)}
 
 
-def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
+def fit_model(ds: TypedDataset, spec: ModelSpec, keep: dict | None = None) -> dict:
+    """Fit the model. When `keep` is a dict it receives the prepared design (context, instruments, flags) for the script export."""
     outcome = ds.column(spec.y)
     method = resolve_method(ds, spec)
     if outcome is None or method is None:
@@ -94,9 +100,29 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
     keys = _group_keys(ds, group_name)
     group_flag = None if keys is None else np.array([np.nan if k is None else 1.0 for k in keys])
 
-    mask = complete_rows([y_all, *(p["values"] for p in predictors), *(p["values"] for p in instruments), *([group_flag] if group_flag is not None else [])])
-    y = y_all[mask]
+    time_all = time_values(ds, spec.time) if spec.time else None
+    entity_all = keys if method in ENTITY_METHODS else (_group_keys(ds, spec.entity) if spec.entity and time_all is not None else None)
+    entity_flag = None if entity_all is None or entity_all is keys else np.array([np.nan if k is None else 1.0 for k in entity_all])
+    mask = complete_rows([y_all, *(p["values"] for p in predictors), *(p["values"] for p in instruments),
+                          *([group_flag] if group_flag is not None else []), *([time_all] if time_all is not None else []),
+                          *([entity_flag] if entity_flag is not None else [])])
     warnings: list[dict] = []
+    order = None
+    structure = None
+    if time_all is not None or method in ENTITY_METHODS:
+        structure = panel.structure(entity_all[mask] if entity_all is not None else None, time_all[mask] if time_all is not None else None)
+        if not structure.ok:
+            return _error("err.duplicatePeriod", count=structure.duplicates)
+        order = structure.order
+
+    def take(values: np.ndarray) -> np.ndarray:
+        """Rows used by the model, in (entity, time) order when a time variable or entity is given."""
+        picked = values[mask]
+        return picked[order] if order is not None else picked
+
+    if method in ORDER_METHODS and time_all is None:
+        warnings.append(message("warn.rowOrderAssumed"))
+    y = take(y_all)
     family = METHODS[method].family
 
     use_log = spec.log and method in LOG_METHODS and outcome.type != "binary"
@@ -105,7 +131,7 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
             return _error("err.logPositive")
         y = np.log(y)
 
-    X = np.column_stack([p["values"][mask] for p in predictors])
+    X = np.column_stack([take(p["values"]) for p in predictors])
     dropped: list[str] = []
     if method not in ("fe", "re", "be", "fd"):
         dependent = set(dependent_columns(X))
@@ -127,11 +153,17 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
     if use_log:
         warnings.append(message("warn.logY"))
 
+    if method == "ols" and spec.robust is None:           # Wooldridge's advice: robust errors by default once the sample is not tiny
+        spec = spec.model_copy(update={"robust": n >= ROBUST_DEFAULT_N})
     ctx = Context(spec=spec, outcome=outcome, y=y, X=X, predictors=predictors,
                   column_types={c.name: c.type for c in ds.columns}, warnings=warnings)
+    if structure is not None and method in ENTITY_METHODS:
+        ctx.time_rank = structure.time_rank
+        if structure.time_given and (not structure.balanced or structure.gaps):
+            warnings.append(message("warn.unbalancedPanel", entities=structure.entities, periods=structure.periods))
     cluster = None
     if keys is not None:
-        groups = keys[mask]
+        groups = take(keys)
         if method in ENTITY_METHODS:
             ctx.entities = groups
         else:
@@ -143,9 +175,15 @@ def fit_model(ds: TypedDataset, spec: ModelSpec) -> dict:
                 warnings.append(message("warn.fewClusters", count=count))
             ctx.clusters, cluster = codes, {"name": group_name, "count": count}
     if instruments:
-        ctx.instruments = np.column_stack([p["values"][mask] for p in instruments])
+        ctx.instruments = np.column_stack([take(p["values"]) for p in instruments])
         ctx.instrument_names = [p["name"] for p in instruments]
 
+    if keep is not None:
+        keep.update(method=method, use_log=use_log, cluster=cluster, outcome=outcome.name, y=ctx.y.copy(), X=ctx.X.copy(),
+                    names=[p["name"] for p in ctx.predictors], entities=None if ctx.entities is None else ctx.entities.copy(),
+                    time_rank=None if ctx.time_rank is None else ctx.time_rank.copy(), clusters=None if ctx.clusters is None else ctx.clusters.copy(),
+                    instruments=None if ctx.instruments is None else ctx.instruments.copy(), instrument_names=list(ctx.instrument_names),
+                    sources={p["name"]: p["meta"] for p in ctx.predictors})
     try:
         if method == "ologit":
             result = fit_ordered(ctx, len(outcome.levels))

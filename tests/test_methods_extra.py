@@ -8,7 +8,7 @@ import statsmodels.api as sm
 from app.core.i18n import dictionary
 from app.datasets.typing import type_dataset
 from app.regression.engine import fit_model
-from app.regression.methods import GROUP_ORDER, METHODS, PLANNED
+from app.regression.methods import GROUP_ORDER, METHODS
 from app.regression.presenter import interpretation, key_stats, model_summary
 from app.regression.spec import ModelSpec
 
@@ -32,6 +32,7 @@ OUTCOMES = {
     "tobit": "spend", "fe": "income_million", "re": "income_million", "be": "income_million", "fd": "income_million", "iv": "income_million",
     "liml": "income_million", "gmm": "income_million", "lasso": "income_million", "ridge": "income_million", "enet": "income_million",
     "poisson": "counts", "negbin": "counts", "genpoisson": "counts", "zip": "zinfl", "logit": "promoted", "probit": "promoted",
+    "arima": "income_million", "var": "income_million", "ardl": "income_million", "ecm": "income_million",
     "cloglog": "promoted", "ologit": "job_satisfaction", "oprobit": "job_satisfaction", "mlogit": "city",
 }
 
@@ -100,7 +101,5 @@ def test_every_method_has_a_name_and_a_reason_in_both_languages():
     for method in METHODS:
         for key in (f"method.{method}", f"why.{method}"):
             assert key in fa and key in en, key
-    for method in PLANNED:
-        assert f"method.{method}" in fa and f"method.{method}" in en
     for group in GROUP_ORDER:
         assert f"mgroup.{group}" in fa

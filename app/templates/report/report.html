@@ -35,6 +35,20 @@
 
   {% if joint %}<h2>{{ t("joint.title") }}</h2>{{ joint|safe }}{% endif %}
 
+  {% if decisions and (decisions.tests or decisions.recommended) %}
+  <h2>{{ t("report.decisions") }}</h2>
+  <p class="meta">{{ t("report.advisorVersion", version=decisions.advisor_version) }} · {{ t("report.chosen", method=t("method." ~ decisions.chosen)) }}
+    {% if decisions.recommended %}· {{ t("report.chosenWasRecommended" if decisions.chosen_was_recommended else "report.chosenWasNot") }}{% endif %}</p>
+  {% if decisions.recommended %}<ul>{% for r in decisions.recommended %}<li>{{ t("method." ~ r.id) }}{% if r.flags.robust %} + {{ t("opt.robust") }}{% endif %}: {{ t(r.reason.key, **r.reason.params) }}</li>{% endfor %}</ul>{% endif %}
+  {% if decisions.tests %}
+  <table><caption>{{ t("report.testsRun") }}</caption>
+    <thead><tr><th class="left">{{ t("report.test") }}</th><th>stat</th><th>p</th><th class="left">{{ t("tst.decision") }}</th></tr></thead>
+    <tbody>{% for x in decisions.tests %}<tr><td class="left">{{ t("tst." ~ x.id ~ ".name") }}</td><td>{{ x.stat|fmt(4) }}</td><td>{{ x.p|fmt_p if x.p is not none else "—" }}</td><td class="left">{{ t("tst.flagged" if x.problem else "tst.notFlagged") }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="notes">{{ t("report.pretestNote") }}</p>
+  {% endif %}
+  {% endif %}
+
   <h2>{{ t("reg.interpretation") }}</h2>
   {% if interpretation["items"] %}<ul>{% for item in interpretation["items"] %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}<p>{{ interpretation.empty }}</p>{% endif %}
   {% if interpretation.rest %}<p class="meta">{{ interpretation.rest }}</p>{% endif %}

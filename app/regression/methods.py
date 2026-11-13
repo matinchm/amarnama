@@ -3,7 +3,7 @@
 family: linear | binary | count | ordinal | multinomial | penalized  (decides the report layout)
 group:  where the method appears in the list (linear, robust, glm, limited, panel, iv, count, binary, ordinal, categorical, penalized, timeseries)
 Display names are in the dictionaries as `method.<id>`. The list covers the estimation commands of Stata; methods in
-PLANNED are shown but cannot be run yet (they need a different kind of data structure, such as a time index).
+the registry are all runnable; nothing is listed as "coming soon".
 """
 
 from dataclasses import dataclass
@@ -82,6 +82,11 @@ METHODS: dict[str, Method] = {m.id: m for m in [
     Method("iv", "linear", _numeric, "iv", "instruments"),
     Method("liml", "linear", _numeric, "iv", "instruments"),
     Method("gmm", "linear", _numeric, "iv", "instruments"),
+    # time series
+    Method("arima", "linear", _numeric, "timeseries"),
+    Method("var", "linear", _numeric, "timeseries"),
+    Method("ardl", "linear", _numeric, "timeseries"),
+    Method("ecm", "linear", _numeric, "timeseries"),
     # penalized
     Method("lasso", "penalized", _numeric, "penalized"),
     Method("ridge", "penalized", _numeric, "penalized"),
@@ -103,18 +108,17 @@ METHODS: dict[str, Method] = {m.id: m for m in [
 
 GROUP_ORDER = ("linear", "robust", "glm", "limited", "panel", "iv", "penalized", "count", "binary", "ordinal", "categorical", "timeseries")
 
-# Stata estimation commands that need data structures this app does not model yet (time index, several equations,
-# selection, survival). They are listed so the catalogue is complete; choosing one explains what is missing.
-PLANNED = ("arima", "var", "vecm", "sureg", "heckman", "truncreg", "intreg", "mprobit", "cox", "streg", "xtabond", "xtlogit", "xtpoisson", "nl", "mixed")
-
 # Everyday methods estimate as soon as the selection changes; the rest wait for "Estimate model".
 AUTO_RUN_METHODS = frozenset({"ols", "logit", "probit"})
 ROBUST_METHODS = frozenset({"ols", "iv", "liml", "gmm", "logit", "probit", "cloglog", "poisson", "negbin", "gausslog", "gamma", "invgauss", "fraclogit"})
 CLUSTER_METHODS = frozenset({"ols"})
 ENTITY_METHODS = frozenset({"fe", "re", "be", "fd"})
+# methods whose result depends on the order of the rows: without a time variable the stored order is assumed to be time order
+ORDER_METHODS = frozenset({"olshac", "glsar", "fd", "arima", "var", "ardl", "ecm"})
+TIME_SERIES_METHODS = frozenset({"arima", "var", "ardl", "ecm"})
 IV_METHODS = frozenset({"iv", "liml", "gmm"})
 # the outcome can be log-transformed for these (a log link or a bounded outcome already handles scale)
-LOG_METHODS = frozenset({"ols", "wls", "olshac", "glsar", "quantile", "rlm", "fe", "re", "be", "fd", "iv", "liml", "gmm", "lasso", "ridge", "enet"})
+LOG_METHODS = frozenset({"ols", "wls", "olshac", "glsar", "quantile", "rlm", "fe", "re", "be", "fd", "iv", "liml", "gmm", "lasso", "ridge", "enet", "arima", "ardl", "ecm"})
 T_METHODS = frozenset({"ols", "fe", "iv", "wls", "olshac", "glsar", "re", "be", "fd", "liml"})
 
 

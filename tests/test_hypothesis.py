@@ -114,3 +114,36 @@ def test_every_test_has_its_texts_in_both_languages():
         assert all(SPEC[test.id]), test.id           # formula, distribution and decision rule are written for every test
     for group in GROUPS:
         assert f"tst.group.{group}" in en and f"tst.group.{group}.help" in en
+
+
+def test_decision_log_lists_the_recommendation_and_the_tests_the_user_ran(noisy, monkeypatch):
+    from app.core import cache
+    from app.regression import decisions
+
+    store: dict = {}
+    monkeypatch.setattr(cache, "get_json", lambda key: store.get(key))
+    monkeypatch.setattr(cache, "set_json", lambda key, value, ttl=None: store.__setitem__(key, value))
+    spec = ModelSpec(y="y_hetero", x=["x"])
+    runner.run_and_store(noisy, spec, None, "bp")
+    log = decisions.collect(noisy, spec)
+    assert log["advisor_version"] == advisor.ADVISOR_VERSION
+    assert log["recommended"][0]["id"] == "ols" and log["recommended"][0]["flags"] == {"robust": True}
+    assert [t["id"] for t in log["tests"]] == ["bp"] and log["tests"][0]["problem"] is True
+    assert log["chosen"] == "ols" and log["chosen_was_recommended"] is False       # robust errors were recommended, the spec has none
+    robust = decisions.collect(noisy, ModelSpec(y="y_hetero", x=["x"], robust=True))
+    assert robust["chosen_was_recommended"] is True
+
+
+def test_run_all_adds_holm_adjusted_p_values(data):
+    spec = ModelSpec(y="income_million", x=["age", "education_years", "weekly_hours"], entity="city")
+    results = runner.run_all(data, spec, None)
+    with_p = {k: r for k, r in results.items() if r["status"] == "ok" and r["p"] is not None}
+    assert len(with_p) > 5 and all("p_adj" in r for r in with_p.values())
+    assert all(r["p_adj"] >= r["p"] for r in with_p.values())
+    assert all(r["n_tests"] == len(with_p) for r in with_p.values())
+
+
+def test_adf_runs_on_very_short_series():
+    rng = np.random.default_rng(15)
+    ds = _dataset(pd.DataFrame({"y": np.cumsum(rng.normal(size=16)), "x": rng.normal(size=16)}))
+    assert _run(ds, "adf", y="y")["status"] == "ok"

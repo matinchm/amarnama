@@ -1,5 +1,6 @@
 """Redis-backed JSON cache for expensive analysis results (insights, pair tests, fitted models)."""
 
+import contextlib
 import hashlib
 import json
 from typing import Any
@@ -45,3 +46,18 @@ def cached(key: str, compute, ttl: int | None = None) -> Any:
         value = compute()
         set_json(key, value, ttl)
     return value
+
+
+@contextlib.contextmanager
+def in_memory():
+    """Temporarily replace Redis by a dict (used by the workflow bootstrap and the Monte Carlo study, where thousands of
+    short-lived results must not touch Redis and must not leak into the real cache)."""
+    store: dict = {}
+    global get_json, set_json
+    originals = (get_json, set_json)
+    get_json = lambda key: store.get(key)                                      # noqa: E731
+    set_json = lambda key, value, ttl=None: store.__setitem__(key, value)      # noqa: E731
+    try:
+        yield store
+    finally:
+        get_json, set_json = originals
