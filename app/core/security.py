@@ -2,6 +2,7 @@
 
 import secrets
 import uuid
+from typing import TYPE_CHECKING
 
 import bcrypt
 from fastapi import Depends, Request
@@ -10,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_session
 from app.core.exceptions import AuthenticationError
+
+if TYPE_CHECKING:
+    from app.users.models import User
 
 SESSION_USER_KEY = "user_id"
 SESSION_CSRF_KEY = "csrf"
@@ -70,40 +74,70 @@ def session_user_id(request: Request) -> uuid.UUID | None:
         return None
 
 
+def session_guest_id(request: Request) -> uuid.UUID | None:
+    raw = request.session.get(SESSION_GUEST_KEY)
+    try:
+        return uuid.UUID(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def is_guest_name(username: str) -> bool:
+    return username.startswith(GUEST_PREFIX)
+
+
+def start_guest_session(request: Request, user_id: uuid.UUID) -> None:
+    """Switch the browser session to this guest (a fresh session: no fixation)."""
+    request.session.clear()
+    request.session[SESSION_GUEST_KEY] = str(user_id)
+    request.session[SESSION_CSRF_KEY] = secrets.token_urlsafe(32)
+
+
 async def current_user(request: Request, session: AsyncSession = Depends(get_session)):
-    """Dependency: the signed-in user, or AuthenticationError (rendered as a redirect to login)."""
+    """Dependency: the signed-in account, or the visitor's guest account, or AuthenticationError (a redirect to the sign-in page)."""
     from app.users.repository import UserRepository   # local import: users depends on core, not the reverse
 
     repo = UserRepository(session)
-    if not settings.AUTH_ENABLED:                      # guest mode: a private, temporary account per browser session
+    if not settings.AUTH_ENABLED:                      # single-mode setup: a private, temporary account per browser session
         user = await guest_user(request, repo)
         request.state.user = user
         return user
 
     user_id = session_user_id(request)
     user = await repo.get(user_id) if user_id else None
+    if user is None and settings.GUEST_ENABLED:
+        user = await existing_guest(request, repo)
     if user is None:
         raise AuthenticationError()
     request.state.user = user
     return user
 
 
-async def guest_user(request: Request, repo) -> "User":
-    """The visitor's guest account: created on first use, remembered in the session cookie, and kept alive
-    by activity (`updated_at`) so the cleanup job only removes abandoned ones."""
+async def existing_guest(request: Request, repo):
+    """The guest account of this browser session (kept alive by activity), or None. Never creates one."""
     from datetime import timedelta
 
     from app.core.database import utcnow
+
+    guest_id = session_guest_id(request)
+    user = await repo.get(guest_id) if guest_id else None
+    if user is not None and not is_guest_name(user.username):
+        return None
+    if user is not None and utcnow() - user.updated_at > timedelta(minutes=2):
+        user.updated_at = utcnow()                     # at most one write per two minutes
+    return user
+
+
+async def create_guest(repo):
     from app.users.models import User
 
-    raw = request.session.get(SESSION_GUEST_KEY)
-    try:
-        user = await repo.get(uuid.UUID(raw)) if raw else None
-    except ValueError:
-        user = None
+    return await repo.add(User(username=f"{GUEST_PREFIX}{secrets.token_hex(6)}", password_hash=UNUSABLE_HASH, language="fa"))
+
+
+async def guest_user(request: Request, repo) -> "User":
+    """Single-mode setup: the visitor's guest account, created on first use and remembered in the session cookie."""
+    user = await existing_guest(request, repo)
     if user is None:
-        user = await repo.add(User(username=f"{GUEST_PREFIX}{secrets.token_hex(6)}", password_hash=UNUSABLE_HASH, language="fa"))
+        user = await create_guest(repo)
         request.session[SESSION_GUEST_KEY] = str(user.id)
-    elif utcnow() - user.updated_at > timedelta(minutes=2):
-        user.updated_at = utcnow()                     # at most one write per two minutes
     return user

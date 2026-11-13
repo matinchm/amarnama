@@ -48,7 +48,7 @@
     </section>
     {% endif %}
 
-    {% if not auth_enabled %}<p class="muted small row center">{{ icon("shield") }}{{ t("guest.note", hours=guest_hours) }}</p>{% endif %}
+    {% if is_guest %}<p class="muted small row center">{{ icon("shield") }}{{ t("guest.note", hours=guest_hours) }}</p>{% endif %}
   </div>
 </div>
 {% endblock %}

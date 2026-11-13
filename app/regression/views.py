@@ -51,6 +51,10 @@ def _outcome_candidates(data: TypedDataset) -> list[dict]:
     return [{"column": c, "method": presenter.method_label(default_method(c))} for _, c in indexed]
 
 
+def presenter_test_name(test_id: str) -> str:
+    return t(f"tst.{test_id}.name")
+
+
 def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
     data = ws.data
     outcome = data.column(spec.y)
@@ -60,6 +64,8 @@ def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
     selected = [data.column(n) for n in spec.x if data.column(n)]
     group_columns = [c for c in data.columns if c.name != outcome.name and c.type not in ("empty", "constant")]
     recommended = advisor.recommend(data, outcome, spec) if spec.y else []
+    advice_summary = advisor.summary(data, outcome, spec) if spec.y else {"count": 0, "flagged": []}
+    advice_summary = {"count": advice_summary["count"], "flagged": [presenter_test_name(i) for i in advice_summary["flagged"]]}
     recommended_ids = {r["id"] for r in recommended}
     for item in recommended:
         item["label"] = presenter.method_label(item["id"])
@@ -72,7 +78,7 @@ def _controls(ws: Workspace, spec: ModelSpec, method: str) -> dict:
             method_groups.append({"id": group, "methods": entries})
     return {
         "outcome": outcome, "method": method, "usable": usable, "predictors": predictors, "informative": informative,
-        "recommended": recommended, "method_groups": method_groups, "natural_method": METHODS[method].applies(data, outcome),
+        "recommended": recommended, "advice_summary": advice_summary, "method_groups": method_groups, "natural_method": METHODS[method].applies(data, outcome),
         "entity_method": method in ENTITY_METHODS, "iv_method": method in IV_METHODS, "ts_method": method in TIME_SERIES_METHODS, "log_allowed": method in LOG_METHODS,
         "rationale": presenter.method_rationale(method, outcome),
         "family": METHODS[method].family, "lpm": method == "ols" and outcome.type == "binary",

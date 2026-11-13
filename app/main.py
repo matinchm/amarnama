@@ -18,7 +18,7 @@ from app.core.database import get_session
 from app.core.guests import erase_users, purge_loop
 from app.core.http import redirect
 from app.core.i18n import DEFAULT_LANGUAGE, LANGUAGES, current_language
-from app.core.security import current_user, verify_csrf
+from app.core.security import current_user, is_guest_name, verify_csrf
 from app.core.templates import render
 from app.datasets.views import router as datasets_router
 from app.hypothesis.views import router as tests_router
@@ -32,14 +32,14 @@ LANGUAGE_COOKIE = "lang"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    cleanup = asyncio.create_task(purge_loop()) if not settings.AUTH_ENABLED else None
+    cleanup = asyncio.create_task(purge_loop()) if (settings.GUEST_ENABLED or not settings.AUTH_ENABLED) else None
     yield
     if cleanup:
         cleanup.cancel()
 
 
 app = FastAPI(title=settings.APP_NAME, docs_url=None if settings.is_production else "/docs", redoc_url=None, lifespan=lifespan)
-# guests: a browser-session cookie (gone when the browser closes); accounts: two weeks
+# accounts and guests with sign-in available: a two-week cookie; the old single-mode guest setup: a browser-session cookie
 app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY, same_site="lax", https_only=settings.is_production,
                    max_age=14 * 24 * 3600 if settings.AUTH_ENABLED else None)
 mimetypes.add_type("font/woff2", ".woff2")   # the slim image has no system MIME table entry for it: it was sent as text/plain
@@ -90,8 +90,8 @@ async def landing(request: Request):
 
 @app.post("/session/end", name="end_session", dependencies=[Depends(verify_csrf)])
 async def end_session(request: Request, user=Depends(current_user), session: AsyncSession = Depends(get_session)):
-    """Guest mode: erase everything this visitor uploaded and forget the session."""
-    if not settings.AUTH_ENABLED:
+    """Guests: erase everything this visitor uploaded and forget the session (an account is only signed out; use /logout)."""
+    if is_guest_name(user.username):
         await erase_users(session, [user.id])
     request.session.clear()
     return RedirectResponse("/", status_code=303)

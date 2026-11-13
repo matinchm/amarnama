@@ -13,5 +13,12 @@
     <button class="btn btn-primary btn-md" type="submit">{{ t("auth.login") }}</button>
     <p class="muted small">{{ t("auth.noAccount") }} <a class="btn-link" href="/signup">{{ t("auth.signupCta") }}</a></p>
   </form>
+  {% if guest_enabled %}
+  <form class="card auth-card" method="post" action="/guest" id="guest-form">
+    {{ csrf() }}
+    <div class="stack tight"><b>{{ t("auth.guestTitle") }}</b><p class="muted small">{{ t("auth.guestText", hours=guest_hours) }}</p></div>
+    <button class="btn btn-outline btn-md" type="submit">{{ t("auth.guestContinue") }}</button>
+  </form>
+  {% endif %}
 </section>
 {% endblock %}

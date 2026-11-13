@@ -56,15 +56,10 @@ def oracle(ds, truth: dict) -> dict:
 
 
 def advised(ds, truth: dict, *, after_all_tests: bool) -> dict:
-    """What the advisor recommends (S3) or recommends once every test has been run and stored (S4), fitted as recommended."""
+    """What the advisor recommends, fitted as recommended. Since advisor 2.0 it runs every applicable test itself, so S3 and S4
+    (advice before and after the user ran the tests) are the same procedure; both columns are kept so older results stay comparable."""
     spec = _spec(truth)
     with memory_cache():
-        if after_all_tests:
-            # "the user ran every test": the advisor only reads bg, dw, hausman and dwh from the stored results, so those are the ones
-            # computed here (identical decisions, without the minutes the other tests would cost over thousands of replications)
-            for test_id in ("bg", "dw", "hausman", "dwh"):
-                if not runner.setup_missing(runner.BY_ID[test_id], spec, None):
-                    runner.run_and_store(ds, spec, None, test_id)
         items = advisor._recommend(ds, ds.column(truth["y"]), spec)
     chosen = next((i for i in items if i["id"] not in NO_INFERENCE), None)
     if chosen is None:

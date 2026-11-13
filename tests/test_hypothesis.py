@@ -98,13 +98,6 @@ def test_advisor_recommends_robust_errors_when_variance_is_not_constant(noisy):
     assert flat[0]["id"] == "ols" and not flat[0]["flags"]
 
 
-def test_advisor_uses_what_the_user_found_on_the_tests_tab(data, monkeypatch):
-    spec = ModelSpec(y="income_million", x=["age"], entity="city")
-    monkeypatch.setattr(advisor, "_stored", lambda ds, s, test_id: {"hausman": True}.get(test_id))
-    items = advisor._recommend(data, data.column("income_million"), spec)
-    assert items[0]["id"] == "fe" and items[0]["source"] == "test"
-
-
 def test_every_test_has_its_texts_in_both_languages():
     fa, en = dictionary("fa"), dictionary("en")
     for test in TESTS:
@@ -128,7 +121,8 @@ def test_decision_log_lists_the_recommendation_and_the_tests_the_user_ran(noisy,
     log = decisions.collect(noisy, spec)
     assert log["advisor_version"] == advisor.ADVISOR_VERSION
     assert log["recommended"][0]["id"] == "ols" and log["recommended"][0]["flags"] == {"robust": True}
-    assert [t["id"] for t in log["tests"]] == ["bp"] and log["tests"][0]["problem"] is True
+    assert [t["id"] for t in log["tests"]] == ["bp"] and log["tests"][0]["problem"] is True      # only what the user ran
+    assert log["background"]["count"] > 5 and "bp" in log["background"]["flagged"]
     assert log["chosen"] == "ols" and log["chosen_was_recommended"] is False       # robust errors were recommended, the spec has none
     robust = decisions.collect(noisy, ModelSpec(y="y_hetero", x=["x"], robust=True))
     assert robust["chosen_was_recommended"] is True

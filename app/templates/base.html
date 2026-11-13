@@ -47,9 +47,10 @@
       <div class="header-actions">
         <a class="btn btn-ghost btn-sm" href="/lang/{{ 'en' if lang == 'fa' else 'fa' }}" lang="{{ 'en' if lang == 'fa' else 'fa' }}">{{ "English" if lang == "fa" else "فارسی" }}</a>
         <button class="icon-btn theme-toggle" type="button" data-action="theme-toggle" aria-label="{{ t('theme.toggle') }}" title="{{ t('theme.toggle') }}">{{ icon("moon", "moon") }}{{ icon("sun", "sun") }}</button>
-        {% if not auth_enabled %}
+        {% if signed_in and is_guest %}
           {% if active_nav %}
           <span class="guest-chip" title="{{ t('guest.note', hours=guest_hours) }}"><span class="dot"></span><span>{{ t("guest.badge") }}</span><span class="long muted">· {{ t("guest.hint") }}</span></span>
+          {% if auth_enabled %}<a class="btn btn-primary btn-sm" href="/signup" title="{{ t('guest.saveHelp') }}">{{ t("guest.save") }}</a>{% endif %}
           <form method="post" action="/session/end" data-confirm="{{ t('guest.endConfirm') }}">{{ csrf() }}<button class="btn btn-outline btn-sm" type="submit" title="{{ t('guest.end') }}">{{ icon("trash") }}<span class="long">{{ t("guest.end") }}</span></button></form>
           {% else %}
           <a class="btn btn-primary btn-sm" href="/projects">{{ t("nav.start") }}</a>

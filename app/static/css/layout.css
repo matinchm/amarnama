@@ -33,7 +33,7 @@
 .grid-outcomes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
 
 /* centred single card: errors, the preparation screen */
-.auth { min-height: calc(100vh - 56px); display: grid; place-items: center; padding: var(--s-10) var(--s-4); }
+.auth { min-height: calc(100vh - 56px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); padding: var(--s-10) var(--s-4); }
 .auth-card { width: 100%; max-width: 440px; padding: var(--s-8); display: flex; flex-direction: column; gap: var(--s-4); box-shadow: var(--shadow-sm); }
 .prepare { width: 100%; max-width: 1000px; display: flex; flex-direction: column; gap: var(--s-6); }
 .prepare-head { display: flex; align-items: center; gap: var(--s-4); }

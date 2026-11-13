@@ -53,6 +53,9 @@
         {% else %}<a class="btn btn-outline btn-sm" href="{{ base }}?{{ spec.query(method=r.id, robust=(true if r.flags.robust else none), run=True) }}" hx-get="{{ base }}?{{ spec.query(method=r.id, robust=(true if r.flags.robust else none), run=True) }}" hx-target="#regression-area" hx-push-url="true">{{ t("reg.use") }}</a>{% endif %}
       </div>
       {% endfor %}
+      {% if advice_summary.count %}
+      <p class="muted small">{{ t("adv.summary", count=advice_summary.count) }}{% if advice_summary.flagged %} {{ t("adv.flagged", names=advice_summary.flagged|join("، " if lang == "fa" else ", ")) }}{% else %} {{ t("adv.noneFlagged") }}{% endif %}</p>
+      {% endif %}
       {% if recommended|selectattr("source", "ne", "type")|list %}<p class="muted small">{{ t("adv.pretest") }}</p>{% endif %}
     </section>
     {% endif %}

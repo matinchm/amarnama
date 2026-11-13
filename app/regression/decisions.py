@@ -20,8 +20,9 @@ def collect(ds: TypedDataset, spec: ModelSpec, model: dict | None = None) -> dic
         result = runner.stored_result(ds, spec, None, test.id)
         if result and result.get("status") == "ok":
             tests.append({"id": test.id, "stat": result["stat"], "p": result["p"], "problem": result["problem"], "n": result.get("n")})
+    background = advisor.summary(ds, outcome, spec) if outcome is not None else {"count": 0, "flagged": []}
     return {
-        "advisor_version": advisor.ADVISOR_VERSION,
+        "advisor_version": advisor.ADVISOR_VERSION, "background": background,
         "recommended": [{"id": r["id"], "flags": r["flags"], "source": r["source"], "reason": r["reason"]} for r in recommended],
         "chosen": chosen, "flags": flags,
         "chosen_was_recommended": any(r["id"] == chosen and (not r["flags"].get("robust") or flags["robust"]) for r in recommended),

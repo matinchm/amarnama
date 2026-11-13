@@ -35,13 +35,14 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
     CACHE_TTL_SECONDS: int = 86400
 
-    # Login can be switched off (single-user / local use): every request then acts as AUTH_DEFAULT_USER,
-    # which is created on first use. Turn it back on with AUTH_ENABLED=true; nothing else changes.
-    AUTH_ENABLED: bool = False
+    # Accounts (username + password, projects kept) are the main way in. A visitor can also choose "Continue as guest":
+    # a private, temporary account whose data is erased after GUEST_TTL_MINUTES of inactivity (GUEST_ENABLED=false hides that choice).
+    # AUTH_ENABLED=false is the old single-mode setup: nobody signs in and every visitor is a guest automatically.
+    AUTH_ENABLED: bool = True
     AUTH_DEFAULT_USER: str = "local"
+    GUEST_ENABLED: bool = True
 
-    # Guest mode (AUTH_ENABLED=false): every visitor gets a private, temporary account. Nothing is kept:
-    # a guest and all their data are deleted after this many idle minutes (or when they end the session).
+    # Guests: a guest and all their data are deleted after this many idle minutes (or when they end the session).
     GUEST_TTL_MINUTES: int = 180
     GUEST_CLEANUP_MINUTES: int = 10
 

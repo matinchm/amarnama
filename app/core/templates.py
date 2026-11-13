@@ -11,7 +11,7 @@ from app.core import formatting
 from app.core.config import settings
 from app.core.html import bdi
 from app.core.i18n import LANGUAGES, current_language, direction, t
-from app.core.security import CSRF_FIELD, CSRF_HEADER, csrf_token, session_user_id
+from app.core.security import CSRF_FIELD, CSRF_HEADER, csrf_token, session_guest_id, session_user_id
 
 _DIR = Path(__file__).resolve().parent.parent / "templates"
 
@@ -44,8 +44,10 @@ def render(request: Request, name: str, context: dict | None = None, status_code
         "lang": language,
         "dir": direction(language),
         "user": getattr(request.state, "user", None),
-        "signed_in": not settings.AUTH_ENABLED or session_user_id(request) is not None,
+        "signed_in": not settings.AUTH_ENABLED or session_user_id(request) is not None or (settings.GUEST_ENABLED and session_guest_id(request) is not None),
+        "is_guest": not settings.AUTH_ENABLED or (session_user_id(request) is None and session_guest_id(request) is not None),
         "auth_enabled": settings.AUTH_ENABLED,
+        "guest_enabled": settings.GUEST_ENABLED,
         "csrf_token": csrf_token(request),
         "is_htmx": request.headers.get("HX-Request") == "true",
     }
